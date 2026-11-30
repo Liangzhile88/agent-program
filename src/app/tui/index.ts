@@ -13,58 +13,198 @@ import { createActiveProvider, type ActiveProvider } from "../providers.js";
 import { buildAppSystemPrompt } from "../prompt.js";
 import { createConfiguredTools } from "../tools.js";
 import { formatAgentToolEvent } from "../tool-events.js";
+import {
+  panel,
+  terminalWidth,
+} from "./layout.js";
+import { extractHttpLinks } from "./links.js";
+import { renderMarkdown } from "./markdown.js";
 import { createTheme, type AppTheme } from "./theme.js";
+import {
+  inspectWebRuntime,
+  type SearchEngineStatus,
+  type WebRuntimeStatus,
+} from "./web-status.js";
 
 function displayPath(path: string): string {
   const home = homedir();
   return path.startsWith(home) ? `~${path.slice(home.length)}` : path;
 }
 
-function terminalWidth(): number {
-  return Math.max(40, Math.min(process.stdout.columns ?? 100, 140));
+function field(
+  theme: AppTheme,
+  label: string,
+  value: string,
+  compact = false,
+): string {
+  return `${theme.muted(`${label}${" ".repeat(compact ? Math.max(1, 7 - label.length) : Math.max(1, 12 - label.length))}`)}${value}`;
 }
 
-function divider(theme: AppTheme): string {
-  return theme.muted("─".repeat(terminalWidth()));
+function routingLabel(mode: string): string {
+  return mode === "AUTO" ? "AUTO · ADAPTIVE" : `${mode} · PINNED`;
+}
+
+function engineBadge(
+  theme: AppTheme,
+  engine: SearchEngineStatus,
+): string {
+  return engine.configured
+    ? `${theme.success("●")} ${theme.info(engine.label)}`
+    : `${theme.muted("○")} ${theme.muted(engine.label)}`;
+}
+
+function engineStatusLine(
+  theme: AppTheme,
+  engine: SearchEngineStatus,
+  compact: boolean,
+): string {
+  const label = engine.label
+    .toUpperCase()
+    .padEnd(compact ? 10 : 12);
+  const state = engine.configured
+    ? theme.success("● configured")
+    : theme.muted("○ no key");
+
+  if (compact) {
+    return `${theme.muted(label)}${engine.configured ? theme.success("●") : theme.muted("○")} ${theme.muted(engine.capabilities.join("/"))}`;
+  }
+
+  return `${theme.muted(label)}${state}   ${theme.muted(engine.capabilities.join(" · "))}`;
 }
 
 function printHeader(
   theme: AppTheme,
   active: ActiveProvider,
   messageCount: number,
-  webSearch: boolean,
-  webFetch: boolean,
+  web: WebRuntimeStatus,
 ): void {
-  const webTools = [
-    ...(webSearch ? ["web-search"] : []),
-    ...(webFetch ? ["web-fetch"] : []),
+  const compact = terminalWidth() < 72;
+  const toolsRow =
+    web.tools.length === 0
+      ? field(theme, "TOOLS", theme.muted("none"), compact)
+      : compact
+        ? field(
+            theme,
+            "TOOLS",
+            `${theme.success(`${web.tools.length} online`)}  ${theme.muted("·  /status")}`,
+            true,
+          )
+        : field(
+            theme,
+            "TOOLS",
+            theme.success(web.tools.join("  ·  ")),
+          );
+  const statusRows = compact
+    ? [
+        field(
+          theme,
+          "STATUS",
+          `${theme.success("● READY")}  ${theme.muted("·")}  ${theme.info(active.label)}`,
+          true,
+        ),
+        field(
+          theme,
+          "CORE",
+          `${theme.accent(active.model)}  ${theme.muted("·")}  ${messageCount} msg`,
+          true,
+        ),
+        field(theme, "DIR", theme.muted(displayPath(process.cwd())), true),
+      ]
+    : [
+        field(
+          theme,
+          "STATUS",
+          `${theme.success("● READY")}  ${theme.muted("·")}  ${theme.info(active.label)}  ${theme.muted("·")}  ${theme.accent(active.model)}`,
+        ),
+        field(theme, "SESSION", theme.muted(`${messageCount} messages`)),
+        field(
+          theme,
+          "WORKSPACE",
+          theme.muted(displayPath(process.cwd())),
+        ),
+      ];
+  const engineBadges = web.engines.map((engine) =>
+    engineBadge(theme, engine),
+  );
+  const engineSummary = engineBadges.join("   ");
+  const compactEngineRows = [
+    field(
+      theme,
+      "ENGINES",
+      engineBadges.slice(0, 2).join("  "),
+      true,
+    ),
+    ...engineBadges
+      .slice(2)
+      .map((badge) => `${" ".repeat(8)}${badge}`),
   ];
+  const searchState = web.searchEnabled
+    ? theme.warning(routingLabel(web.searchMode))
+    : theme.muted("OFF");
+  const searchRows = compact
+    ? [
+        field(
+          theme,
+          "SEARCH",
+          `${searchState}  ${theme.muted(`${web.configuredEngineCount}/3`)}`,
+          true,
+        ),
+        ...compactEngineRows,
+      ]
+    : [
+        field(
+          theme,
+          "SEARCH",
+          `${searchState}   ${engineSummary}`,
+        ),
+      ];
+
   process.stdout.write(
-    [
-      `${theme.bold(theme.accent("dsh"))}  ${theme.muted(displayPath(process.cwd()))}`,
-      `${theme.info(`${active.label}/${active.model}`)}  ${theme.success("● ready")}  ${theme.muted(`${messageCount} messages`)}${webTools.length > 0 ? `  ${theme.success(webTools.join(" "))}` : ""}`,
-      divider(theme),
-    ].join("\n") + "\n",
+    `${panel(theme, "DSH  //  RESEARCH AGENT", [
+      ...statusRows,
+      ...searchRows,
+      toolsRow,
+    ])}\n\n`,
   );
 }
 
 function printHelp(theme: AppTheme): void {
   process.stdout.write(
-    [
-      theme.bold("交互命令"),
-      `${theme.accent("/help")}      显示帮助`,
-      `${theme.accent("/status")}    查看当前 Provider、模型和消息数`,
-      `${theme.accent("/provider")}  查看或切换 deepseek、seed`,
-      `${theme.accent("/model")}     查看或切换模型`,
-      `${theme.accent("/system")}    查看或设置系统提示词`,
-      `${theme.accent("/web-search")} 查看 web-search 状态`,
-      `${theme.accent("/web-fetch")} 查看 web-fetch 状态`,
-      `${theme.accent("/clear")}     清空屏幕和会话`,
-      `${theme.accent("/quit")}      退出`,
+    `${panel(theme, "COMMANDS", [
+      theme.muted("SESSION"),
+      `${theme.accent("/help")}       显示帮助`,
+      `${theme.accent("/status")}     查看会话状态`,
+      `${theme.accent("/clear")}      清屏并清空当前会话`,
+      `${theme.accent("/quit")}       退出`,
       "",
-      theme.muted("Ctrl+C 中断当前回答；空闲时再次按下退出。"),
+      theme.muted("MODEL & TOOLS"),
+      `${theme.accent("/provider")}   切换 DeepSeek / Seed`,
+      `${theme.accent("/model")}      查看或切换当前模型`,
+      `${theme.accent("/system")}     查看或设置系统提示词`,
+      `${theme.accent("/web-search")} 查看搜索引擎与路由状态`,
+      `${theme.accent("/web-fetch")}  查看网页抓取状态`,
       "",
-    ].join("\n"),
+      theme.muted("Ctrl+C  中断当前回答；空闲时退出。"),
+    ])}\n\n`,
+  );
+}
+
+function printSearchStatus(
+  theme: AppTheme,
+  web: WebRuntimeStatus,
+): void {
+  const compact = terminalWidth() < 72;
+  process.stdout.write(
+    `${panel(theme, "SEARCH FABRIC", [
+      `${theme.muted("ROUTER")}      ${web.searchEnabled ? theme.warning(routingLabel(web.searchMode)) : theme.muted("DISABLED")}`,
+      `${theme.muted("AVAILABLE")}   ${theme.success(`${web.configuredEngineCount}/3`)} ${theme.muted("configured")}`,
+      "",
+      ...web.engines.map((engine) =>
+        engineStatusLine(theme, engine, compact),
+      ),
+      "",
+      `${theme.muted("POLICY")}      ${theme.muted("quality · latency · fallback · exploration")}`,
+    ])}\n\n`,
   );
 }
 
@@ -72,18 +212,45 @@ function printProviderStatus(
   theme: AppTheme,
   active: ActiveProvider,
   session: { readonly messages: readonly unknown[] },
-  webSearch: boolean,
-  webFetch: boolean,
+  web: WebRuntimeStatus,
 ): void {
+  const compact = terminalWidth() < 72;
   process.stdout.write(
-    [
-      `${theme.muted("Provider")}  ${theme.info(active.label)}`,
-      `${theme.muted("Model")}     ${theme.accent(active.model)}`,
-      `${theme.muted("Messages")}  ${session.messages.length}`,
-      `${theme.muted("Web Search")} ${webSearch ? theme.success("on") : theme.muted("off")}`,
-      `${theme.muted("Web Fetch")}  ${webFetch ? theme.success("on") : theme.muted("off")}`,
+    `${panel(theme, "RUNTIME CONTROL", [
+      theme.muted("CORE"),
+      field(theme, "PROVIDER", theme.info(active.label)),
+      field(theme, "MODEL", theme.accent(active.model)),
+      field(theme, "MESSAGES", String(session.messages.length)),
       "",
-    ].join("\n"),
+      theme.muted("RETRIEVAL"),
+      field(
+        theme,
+        "SEARCH",
+        web.searchEnabled
+          ? `${theme.success("● enabled")}  ${theme.warning(routingLabel(web.searchMode))}`
+          : theme.muted("○ disabled"),
+      ),
+      field(
+        theme,
+        "FETCH",
+        web.fetchEnabled
+          ? `${theme.success("● enabled")}  ${theme.warning(routingLabel(web.fetchMode))}`
+          : theme.muted("○ disabled"),
+      ),
+      "",
+      ...web.engines.map((engine) =>
+        engineStatusLine(theme, engine, compact),
+      ),
+      "",
+      theme.muted("WORKFLOW"),
+      field(
+        theme,
+        "TOOLS",
+        web.tools.length > 0
+          ? theme.success(web.tools.join(" · "))
+          : theme.muted("none"),
+      ),
+    ])}\n\n`,
   );
 }
 
@@ -91,16 +258,14 @@ function clearScreen(
   theme: AppTheme,
   active: ActiveProvider,
   session: { readonly messages: readonly unknown[] },
-  webSearch: boolean,
-  webFetch: boolean,
+  web: WebRuntimeStatus,
 ): void {
   process.stdout.write("\u001b[2J\u001b[H");
   printHeader(
     theme,
     active,
     session.messages.length,
-    webSearch,
-    webFetch,
+    web,
   );
 }
 
@@ -108,8 +273,36 @@ function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function printMarkdownResponse(
+  theme: AppTheme,
+  model: string,
+  markdown: string,
+): void {
+  const contentWidth = Math.max(16, terminalWidth() - 4);
+  const rendered = renderMarkdown(markdown, theme, contentWidth);
+  process.stdout.write(
+    `${panel(
+      theme,
+      `RESPONSE  //  ${model.toUpperCase()}`,
+      rendered.split("\n"),
+      {
+        borderColor: theme.info,
+        titleColor: theme.info,
+      },
+    )}\n`,
+  );
+
+  const links = extractHttpLinks(markdown);
+  if (links.length > 0) {
+    process.stdout.write(
+      `\n${theme.bold(theme.info("LINKS  /  OPEN"))}\n${theme.info("─".repeat(terminalWidth()))}\n${links.join("\n")}\n`,
+    );
+  }
+}
+
 export async function runInteractiveChat(config: AppConfig): Promise<void> {
   const theme = createTheme(config.color);
+  const webRuntime = inspectWebRuntime(config);
   let selectedModel = config.model;
   let active = createActiveProvider({
     provider: config.provider,
@@ -120,6 +313,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     config.systemPrompt,
     config.webSearch,
     config.webFetch,
+    config.webSearch || config.webFetch,
   );
   const session = config.webSearch || config.webFetch
     ? new AgentChatSession({
@@ -151,11 +345,13 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     theme,
     active,
     session.messages.length,
-    config.webSearch,
-    config.webFetch,
+    webRuntime,
   );
   process.stdout.write(
-    `${theme.muted("输入问题开始聊天，/help 查看命令，/quit 退出。")}\n\n`,
+    `${panel(theme, "QUICK START", [
+      `${theme.success("›")} 输入任务，按 Enter 发送`,
+      `${theme.muted("commands")}  ${theme.accent("/help")}  ${theme.accent("/status")}  ${theme.accent("/quit")}`,
+    ])}\n\n`,
   );
 
   const readline = createInterface({
@@ -163,6 +359,13 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     output: process.stdout,
     terminal: true,
   });
+
+  const showPrompt = (): void => {
+    readline.setPrompt(
+      `${theme.muted(`[${active.model}]`)} ${theme.accent("You")} ${theme.muted("›")} `,
+    );
+    readline.prompt();
+  };
 
   readline.on("SIGINT", () => {
     if (activeAbort !== null) {
@@ -201,14 +404,11 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
           theme,
           active,
           session,
-          config.webSearch,
-          config.webFetch,
+          webRuntime,
         );
         return true;
       case "/web-search":
-        process.stdout.write(
-          `web-search：${config.webSearch ? theme.success("on") : theme.muted("off")}\n\n`,
-        );
+        printSearchStatus(theme, webRuntime);
         return true;
       case "/web-fetch":
         process.stdout.write(
@@ -263,6 +463,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
             argument,
             config.webSearch,
             config.webFetch,
+            config.webSearch || config.webFetch,
           ),
         );
         process.stdout.write(`${theme.success("✓")} 系统提示词已更新\n\n`);
@@ -273,8 +474,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
           theme,
           active,
           session,
-          config.webSearch,
-          config.webFetch,
+          webRuntime,
         );
         return true;
       case "/quit":
@@ -299,7 +499,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     try {
       if (session instanceof AgentChatSession) {
         process.stdout.write(
-          `\n${theme.bold(theme.reasoning("dsh"))} ${theme.muted(active.model)}\n`,
+          `\n${theme.reasoning("◆")} ${theme.bold(theme.accent("dsh"))} ${theme.muted(`/ ${active.model}`)}\n`,
         );
         const output = await session.send(input, {
           signal: controller.signal,
@@ -314,10 +514,11 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
             }
           },
         });
-        process.stdout.write(
-          output.endsWith("\n") ? output : `${output}\n`,
-        );
         process.stdout.write("\n");
+        printMarkdownResponse(theme, active.model, output);
+        process.stdout.write(
+          `${theme.success("✓")} ${theme.muted(`complete · ${session.messages.length} messages`)}\n\n`,
+        );
         return;
       }
 
@@ -325,7 +526,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
         if (event.type === "start") {
           started = true;
           process.stdout.write(
-            `\n${theme.bold(theme.reasoning("dsh"))} ${theme.muted(event.model)}\n`,
+            `\n${theme.reasoning("◆")} ${theme.bold(theme.accent("dsh"))} ${theme.muted(`/ ${event.model}`)}\n`,
           );
         } else if (event.type === "text-delta") {
           process.stdout.write(event.delta);
@@ -333,7 +534,9 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
       }
 
       if (started) {
-        process.stdout.write("\n\n");
+        process.stdout.write(
+          `${theme.success("✓")} ${theme.muted(`complete · ${session.messages.length} messages`)}\n\n`,
+        );
       }
     } catch (error) {
       if (controller.signal.aborted) {
@@ -350,8 +553,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     }
   };
 
-  readline.setPrompt(`${theme.accent("You")} ${theme.muted("›")} `);
-  readline.prompt();
+  showPrompt();
 
   for await (const line of readline) {
     if (exitRequested) {
@@ -361,7 +563,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     const input = line.trim();
 
     if (input.length === 0) {
-      readline.prompt();
+      showPrompt();
       continue;
     }
 
@@ -388,7 +590,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     }
 
     if (!exitRequested) {
-      readline.prompt();
+      showPrompt();
     }
   }
 

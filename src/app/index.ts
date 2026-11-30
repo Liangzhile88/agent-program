@@ -41,6 +41,8 @@ export { runOnce } from "./cli/index.js";
 export { createConfiguredTools } from "./tools.js";
 export {
   buildAppSystemPrompt,
+  WEB_ASSETS_SYSTEM_PROMPT,
   WEB_FETCH_SYSTEM_PROMPT,
+  WEB_IMAGE_SYSTEM_PROMPT,
   WEB_SEARCH_SYSTEM_PROMPT,
 } from "./prompt.js";

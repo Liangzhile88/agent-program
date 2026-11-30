@@ -14,8 +14,6 @@ import type {
 const SEARCH_TYPES: readonly SearchType[] = [
   "web",
   "news",
-  "academic",
-  "image",
 ];
 
 export interface WebSearchToolOptions {

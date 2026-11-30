@@ -22,6 +22,7 @@ export async function runOnce(config: AppConfig): Promise<void> {
     config.systemPrompt,
     config.webSearch,
     config.webFetch,
+    config.webSearch || config.webFetch,
   );
   const tools = createConfiguredTools(config);
   const theme = createTheme(config.color);

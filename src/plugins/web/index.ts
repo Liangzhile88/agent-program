@@ -47,6 +47,25 @@ export {
   type WebSearchToolResult,
 } from "./search/index.js";
 export {
+  createSerperImageProvider,
+  createTavilyImageProvider,
+  createWebImageSearchTool,
+  type ImageSearchHit,
+  type ImageSearchProvider,
+  type ImageSearchRequest,
+  type SerperImageProvider,
+  type TavilyImageProvider,
+  type WebImageSearchResult,
+} from "./images/index.js";
+export {
+  createWebAssetsTool,
+  type ImageAsset,
+  type WebAssetsFailure,
+  type WebAssetsResult,
+  type WebAssetsSuccess,
+  type WebAssetsToolOptions,
+} from "./assets/index.js";
+export {
   FetchProviderRegistry,
   FetchAllProvidersFailedError,
   createAdaptiveFetchProvider,

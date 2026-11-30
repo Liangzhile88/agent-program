@@ -32,6 +32,7 @@ declare namespace NodeJS {
     readonly TAVILY_SEARCH_DEPTH?: string;
     readonly TAVILY_EXTRACT_DEPTH?: string;
     readonly TAVILY_FETCH_TIMEOUT_MS?: string;
+    readonly GITHUB_TOKEN?: string;
     readonly WEB_SEARCH_ENABLED?: string;
     readonly WEB_SEARCH_ALLOWED_DOMAINS?: string;
     readonly WEB_SEARCH_BLOCKED_DOMAINS?: string;

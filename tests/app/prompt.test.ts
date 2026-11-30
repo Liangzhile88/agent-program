@@ -19,5 +19,6 @@ describe("default system prompt", () => {
 
     expect(prompt).toContain("web-search");
     expect(prompt).toContain("web-fetch");
+    expect(prompt).toContain("web-assets");
   });
 });

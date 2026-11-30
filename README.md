@@ -46,6 +46,8 @@ npm run dsh -- prompt "任务内容"
 - Serper 和 Tavily `web-search` Provider
 - DeepSeek `web-fetch` Provider 和 Agent Tool
 - Tavily Extract Fetch fallback
+- `web-assets` 网页与 GitHub 图片链接提取
+- `web-image-search` Serper/Tavily 关键词图片搜索
 
 自动搜索、网页抓取工具编排和完整因果分析流水线仍在建设中。当前聊天不会自行声称已经联网检索。
 
@@ -139,6 +141,8 @@ agent-program/
 - [TUI 设计规范](docs/tui-style.md)
 - [LLM 模块文档](docs/llm/index.md)
 - [Web Search 插件设计](docs/web-search-plugin-design.md)
+- [Web Assets 图片链接工具](docs/web-assets.md)
+- [Web Image Search 图片搜索](docs/web-image-search.md)
 - [多 Backend 自适应搜索设计](docs/adaptive-multi-search-backends.md)
 - [Tool Experience Memory 插件设计](docs/tool-experience-memory-plugin.md)
 - [终端聊天说明](src/app/README.md)

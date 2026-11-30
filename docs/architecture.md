@@ -34,6 +34,7 @@ agent-program/
     │   ├── memory/            # 工具经验记忆（设计）
     │   ├── providers/         # DeepSeek、Seed
     │   ├── web/
+    │   │   ├── assets/       # web-assets 图片链接提取
     │   │   ├── search/        # web-search Agent Tool
     │   │   ├── fetch/         # web-fetch Agent Tool
     │   │   └── browser/       # web-browser Agent Tool

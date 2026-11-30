@@ -8,11 +8,16 @@ import {
   createDefaultSerperSearchProvider,
   createDefaultTavilyFetchProvider,
   createDefaultTavilySearchProvider,
+  createSerperImageProvider,
+  createTavilyImageProvider,
+  createWebAssetsTool,
+  createWebImageSearchTool,
   createWebFetchTool,
   createWebSearchTool,
   FetchProviderRegistry,
   SearchProviderRegistry,
   type FetchProvider,
+  type ImageSearchProvider,
   type SearchProvider,
 } from "../plugins/web/index.js";
 import type { AppConfig } from "./config.js";
@@ -84,6 +89,17 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
         maxLimit: config.webSearchMaxLimit,
       }),
     );
+
+    const imageProviders: ImageSearchProvider[] = [];
+    if (process.env.SERPER_API_KEY) {
+      imageProviders.push(createSerperImageProvider());
+    }
+    if (process.env.TAVILY_API_KEY) {
+      imageProviders.push(createTavilyImageProvider());
+    }
+    if (imageProviders.length > 0) {
+      tools.push(createWebImageSearchTool(imageProviders));
+    }
   }
 
   if (config.webFetch) {
@@ -129,6 +145,14 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
         registry,
         scope,
         defaultMaxChars: config.webFetchMaxChars,
+      }),
+    );
+  }
+
+  if (config.webSearch || config.webFetch) {
+    tools.push(
+      createWebAssetsTool({
+        scope,
       }),
     );
   }
