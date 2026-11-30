@@ -1,0 +1,7 @@
+{
+  "provider": "seed",
+  "model": "seed-endpoint",
+  "systemPrompt": "只输出简洁答案。",
+  "temperature": 0.2,
+  "maxOutputTokens": 500
+}

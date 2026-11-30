@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+
+import { parseAppConfig } from "../../src/app/config.js";
+
+describe("parseAppConfig", () => {
+  it("parses the dsh prompt subcommand", () => {
+    const config = parseAppConfig(
+      ["prompt", "整理", "官方公告"],
+      {},
+      false,
+    );
+
+    expect(config).toMatchObject({
+      mode: "once",
+      prompt: "整理 官方公告",
+    });
+  });
+
+  it("rejects prompt without task content", () => {
+    expect(() => parseAppConfig(["prompt"], {}, false)).toThrow(
+      "prompt 命令需要任务内容",
+    );
+  });
+
+  it("creates a one-shot request from positional text", () => {
+    const config = parseAppConfig(
+      ["解释", "事件", "溯源"],
+      {},
+      false,
+    );
+
+    expect(config).toMatchObject({
+      mode: "once",
+      prompt: "解释 事件 溯源",
+      provider: "deepseek",
+      temperature: 0.4,
+      color: false,
+    });
+  });
+
+  it("supports provider, model, system prompt and token flags", () => {
+    const config = parseAppConfig(
+      [
+        "--provider",
+        "seed",
+        "--model",
+        "seed-endpoint",
+        "--system",
+        "简洁回答",
+        "--temperature",
+        "0.2",
+        "--max-tokens",
+        "300",
+        "你好",
+      ],
+      {},
+      false,
+    );
+
+    expect(config).toMatchObject({
+      mode: "once",
+      prompt: "你好",
+      provider: "seed",
+      model: "seed-endpoint",
+      systemPrompt: "简洁回答",
+      temperature: 0.2,
+      maxOutputTokens: 300,
+    });
+  });
+
+  it("forces interactive mode even when text is provided", () => {
+    const config = parseAppConfig(
+      ["--interactive", "初始问题"],
+      {},
+      true,
+    );
+
+    expect(config.mode).toBe("interactive");
+    expect(config.prompt).toBe("初始问题");
+  });
+
+  it("enables web-search when a DeepSeek key is available", () => {
+    const config = parseAppConfig(
+      ["prompt", "查询实时天气"],
+      { DEEPSEEK_API_KEY: "key" },
+      false,
+    );
+
+    expect(config.webSearch).toBe(true);
+  });
+
+  it("allows web-search to be disabled explicitly", () => {
+    const config = parseAppConfig(
+      ["--no-web-search", "prompt", "普通问题"],
+      { DEEPSEEK_API_KEY: "key" },
+      false,
+    );
+
+    expect(config.webSearch).toBe(false);
+  });
+
+  it("enables web-fetch with web tools by default", () => {
+    const config = parseAppConfig(
+      ["prompt", "读取网页"],
+      { DEEPSEEK_API_KEY: "key" },
+      false,
+    );
+
+    expect(config.webFetch).toBe(true);
+  });
+
+  it("allows web-fetch to be disabled independently", () => {
+    const config = parseAppConfig(
+      ["--no-web-fetch", "prompt", "只搜索"],
+      { DEEPSEEK_API_KEY: "key" },
+      false,
+    );
+
+    expect(config.webSearch).toBe(true);
+    expect(config.webFetch).toBe(false);
+  });
+});

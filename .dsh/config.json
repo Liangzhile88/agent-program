@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "llm": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "temperature": 0.4,
+    "maxOutputTokens": 4096
+  },
+  "webSearch": {
+    "enabled": true,
+    "provider": "auto",
+    "defaultLimit": 10,
+    "maxLimit": 50
+  },
+  "webFetch": {
+    "enabled": true,
+    "provider": "auto",
+    "maxChars": 12000
+  },
+  "scope": {
+    "allowedDomains": [],
+    "blockedDomains": [],
+    "maxSources": 20,
+    "maxToolCalls": 30,
+    "maxSteps": 8,
+    "maxTokens": 60000
+  },
+  "output": {
+    "color": true
+  }
+}
