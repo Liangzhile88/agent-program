@@ -188,6 +188,9 @@ function flattenConfig(document: DshConfigDocument): AppConfigFile {
     ...(document.scope?.maxSources === undefined
       ? {}
       : { maxSources: document.scope.maxSources }),
+    ...(document.scope?.maxCandidateUrls === undefined
+      ? {}
+      : { maxCandidateUrls: document.scope.maxCandidateUrls }),
     ...(document.scope?.maxToolCalls === undefined
       ? {}
       : { maxToolCalls: document.scope.maxToolCalls }),
@@ -197,6 +200,12 @@ function flattenConfig(document: DshConfigDocument): AppConfigFile {
     ...(document.scope?.maxTokens === undefined
       ? {}
       : { maxTokens: document.scope.maxTokens }),
+    ...(document.scope?.finalizationReserveTokens === undefined
+      ? {}
+      : {
+          finalizationReserveTokens:
+            document.scope.finalizationReserveTokens,
+        }),
     ...(document.output?.color === undefined
       ? {}
       : { color: document.output.color }),

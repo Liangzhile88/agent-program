@@ -24,6 +24,7 @@ agent-program/
     │   ├── report/            # 报告渲染
     │   ├── research/          # 研究 Brief 和计划
     │   ├── retrieval/         # 通用网页快照
+    │   ├── runtime/           # 问题策略和无交互执行规则
     │   ├── scope/             # 来源、时间和预算边界
     │   ├── session/           # 进程内研究会话
     │   ├── system-prompt/     # 规划、研究和报告提示词
@@ -57,6 +58,11 @@ core/agent-loop
   -> core/agent
   -> core/tools
   -> core/llm
+
+core/runtime
+  -> core/agent-loop
+  -> core/agent
+  -> core/tools
 
 core/research
   -> core/evidence
@@ -106,7 +112,11 @@ Web Search 的详细插件设计见 [web-search-plugin-design.md](web-search-plu
 
 1. `core/session` 保存进程内消息、研究范围和运行状态。
 2. `core/agent` 定义 Agent 身份、模型、系统提示词和工具。
-3. `core/agent-loop` 执行模型调用、工具调用和结果写回。
+3. `core/runtime` 对问题选择直接回答、时效搜索、资源定位或研究分析策略，不通过反问增加交互轮次。
+4. `core/agent-loop` 执行可取消模型调用、工具参数校验、工具调用和结果写回。
+5. `maxSteps`、`maxToolCalls` 和 `maxTokens` 在执行链路中生效；不设置整次 Agent 运行的总时长上限。
+6. 搜索结果在写入模型消息前压缩；原始实体、重复查询和无进展由 Tool Guard 检测。搜索次数按问题类型预算控制，被拦截的查询不消耗已执行次数。
+7. `maxSources` 是收尾上下文的软上限，`maxCandidateUrls` 是累计候选 URL 的硬安全上限；达到软预算、硬上限或检索无进展时，停止新增工具调用，并预留 Token 生成阶段性最终回答。
 
 ### 报告交付
 

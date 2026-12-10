@@ -33,8 +33,10 @@ export {
   type AgentTool,
 } from "./core/agent/index.js";
 export {
+  AgentLoopBudgetError,
   runAgentLoop,
   type AgentLoopResult,
+  type AgentLoopStopCode,
   type RunAgentLoopOptions,
 } from "./core/agent-loop/index.js";
 export {
@@ -49,6 +51,9 @@ export {
   renderResearchMarkdown,
   sortTimeline,
   ToolRegistry,
+  ToolInputValidationError,
+  validateToolArguments,
+  type AgentToolGuard,
   type Claim,
   type ClaimClassification,
   type EvidenceKind,
@@ -66,6 +71,8 @@ export {
   type ResearchTaskType,
   type ResearchTimeRange,
   type ResearchToolCategory,
+  type ToolGuardDecision,
+  type ToolProgressDecision,
   type SourceDocument,
   type TimelineEvent,
 } from "./core/index.js";
@@ -92,8 +99,15 @@ export {
   type LlmStreamEvent,
   type LlmToolCall,
   type LlmToolDefinition,
+  type LlmUsage,
   type LoadLlmCallConfigOptions,
 } from "./core/llm/index.js";
+export {
+  buildQuestionStrategyPrompt,
+  classifyQuestion,
+  type QuestionKind,
+  type QuestionProfile,
+} from "./core/runtime/index.js";
 export {
   appendTextContent,
   asLlmModelId,

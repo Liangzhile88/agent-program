@@ -32,6 +32,7 @@ describe("layered .dsh config", () => {
     writeJson(join(cwd, ".dsh", "config.json"), {
       llm: { provider: "deepseek", model: "project-model" },
       webSearch: { enabled: false },
+      scope: { maxSources: 30, maxCandidateUrls: 70 },
     });
 
     try {
@@ -50,6 +51,8 @@ describe("layered .dsh config", () => {
       expect(resolved.config.model).toBe("project-model");
       expect(resolved.config.webSearch).toBe(false);
       expect(resolved.config.webFetch).toBe(true);
+      expect(resolved.config.maxSources).toBe(30);
+      expect(resolved.config.maxCandidateUrls).toBe(70);
       expect(resolved.sources["llm.model"]).toBe("project");
       expect(resolved.sources["webFetch.enabled"]).toBe("environment");
     } finally {

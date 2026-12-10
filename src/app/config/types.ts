@@ -25,9 +25,11 @@ export interface DshScopeConfig {
   readonly allowedDomains?: readonly string[];
   readonly blockedDomains?: readonly string[];
   readonly maxSources?: number;
+  readonly maxCandidateUrls?: number;
   readonly maxToolCalls?: number;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
+  readonly finalizationReserveTokens?: number;
 }
 
 export interface DshOutputConfig {

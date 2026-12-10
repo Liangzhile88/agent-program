@@ -22,9 +22,11 @@ export interface AppConfig {
   readonly allowedDomains: readonly string[];
   readonly blockedDomains: readonly string[];
   readonly maxSources: number;
+  readonly maxCandidateUrls: number;
   readonly maxToolCalls: number;
   readonly maxSteps: number;
   readonly maxTokens: number;
+  readonly finalizationReserveTokens: number;
 }
 export interface ProviderRuntimeConfig {
   readonly provider: ProviderName;
@@ -173,7 +175,7 @@ export function parseAppConfig(
   const webFetchProvider =
     fileConfig.webFetchProvider?.trim() || "deepseek";
   const webSearchDefaultLimit = validateMaxOutputTokens(
-    fileConfig.webSearchDefaultLimit ?? 10,
+    fileConfig.webSearchDefaultLimit ?? 5,
   );
   const webSearchMaxLimit = validateMaxOutputTokens(
     fileConfig.webSearchMaxLimit ?? 50,
@@ -182,11 +184,17 @@ export function parseAppConfig(
     fileConfig.webFetchMaxChars ?? 12_000,
   );
   const maxSources = validateMaxOutputTokens(fileConfig.maxSources ?? 20);
-  const maxToolCalls = validateMaxOutputTokens(
-    fileConfig.maxToolCalls ?? 30,
+  const maxCandidateUrls = validateMaxOutputTokens(
+    fileConfig.maxCandidateUrls ?? 80,
   );
-  const maxSteps = validateMaxOutputTokens(fileConfig.maxSteps ?? 8);
-  const maxTokens = validateMaxOutputTokens(fileConfig.maxTokens ?? 60_000);
+  const maxToolCalls = validateMaxOutputTokens(
+    fileConfig.maxToolCalls ?? 40,
+  );
+  const maxSteps = validateMaxOutputTokens(fileConfig.maxSteps ?? 14);
+  const maxTokens = validateMaxOutputTokens(fileConfig.maxTokens ?? 500_000);
+  const finalizationReserveTokens = validateMaxOutputTokens(
+    fileConfig.finalizationReserveTokens ?? 50_000,
+  );
 
   if (webSearchDefaultLimit > webSearchMaxLimit) {
     throw new Error(
@@ -196,6 +204,10 @@ export function parseAppConfig(
 
   if (webFetchMaxChars > 50_000) {
     throw new Error("webFetch.maxChars 不能超过 50000。");
+  }
+
+  if (finalizationReserveTokens >= maxTokens) {
+    throw new Error("finalizationReserveTokens 必须小于 maxTokens。");
   }
   let forceInteractive = false;
   let noColor = false;
@@ -337,9 +349,11 @@ export function parseAppConfig(
       fileConfig.blockedDomains ??
       parseDomainList(env.WEB_SEARCH_BLOCKED_DOMAINS),
     maxSources,
+    maxCandidateUrls,
     maxToolCalls,
     maxSteps,
     maxTokens,
+    finalizationReserveTokens,
     ...(prompt === undefined ? {} : { prompt }),
     ...(model === undefined ? {} : { model }),
     ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),

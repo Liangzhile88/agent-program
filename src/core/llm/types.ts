@@ -28,11 +28,18 @@ export interface LlmRequest {
   readonly tools?: readonly LlmToolDefinition[];
 }
 
+export interface LlmUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly totalTokens: number;
+}
+
 export interface LlmResult {
   readonly model: string;
   readonly content: string;
   readonly finishReason: string | null;
   readonly toolCalls?: readonly LlmToolCall[];
+  readonly usage?: LlmUsage;
 }
 
 export type LlmStreamEvent =
@@ -50,7 +57,10 @@ export type LlmStreamEvent =
     };
 
 export interface LlmProvider {
-  readonly complete: (request: LlmRequest) => Promise<LlmResult>;
+  readonly complete: (
+    request: LlmRequest,
+    signal?: AbortSignal,
+  ) => Promise<LlmResult>;
   readonly stream?: (
     request: LlmRequest,
     signal?: AbortSignal,

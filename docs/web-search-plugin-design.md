@@ -545,7 +545,7 @@ SearchProviderError {
 
 ```text
 timeoutMs = 15_000
-defaultLimit = 10
+defaultLimit = 5
 maxLimit = 50
 searchQps target <= 1–2
 ```

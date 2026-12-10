@@ -35,6 +35,11 @@ export async function runOnce(config: AppConfig): Promise<void> {
       systemPrompt,
       tools,
       maxSteps: config.maxSteps,
+      maxToolCalls: config.maxToolCalls,
+      maxTokens: config.maxTokens,
+      finalizationReserveTokens: config.finalizationReserveTokens,
+      maxSources: config.maxSources,
+      maxCandidateUrls: config.maxCandidateUrls,
       temperature: config.temperature,
       ...(config.maxOutputTokens === undefined
         ? {}

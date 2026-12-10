@@ -165,19 +165,31 @@ function parseScope(value: unknown): DshScopeConfig | undefined {
     "scope.blockedDomains",
   );
   const maxSources = optionalNumber(scope.maxSources, "scope.maxSources");
+  const maxCandidateUrls = optionalNumber(
+    scope.maxCandidateUrls,
+    "scope.maxCandidateUrls",
+  );
   const maxToolCalls = optionalNumber(
     scope.maxToolCalls,
     "scope.maxToolCalls",
   );
   const maxSteps = optionalNumber(scope.maxSteps, "scope.maxSteps");
   const maxTokens = optionalNumber(scope.maxTokens, "scope.maxTokens");
+  const finalizationReserveTokens = optionalNumber(
+    scope.finalizationReserveTokens,
+    "scope.finalizationReserveTokens",
+  );
   return {
     ...(allowedDomains === undefined ? {} : { allowedDomains }),
     ...(blockedDomains === undefined ? {} : { blockedDomains }),
     ...(maxSources === undefined ? {} : { maxSources }),
+    ...(maxCandidateUrls === undefined ? {} : { maxCandidateUrls }),
     ...(maxToolCalls === undefined ? {} : { maxToolCalls }),
     ...(maxSteps === undefined ? {} : { maxSteps }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(finalizationReserveTokens === undefined
+      ? {}
+      : { finalizationReserveTokens }),
   };
 }
 

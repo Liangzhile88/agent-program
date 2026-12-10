@@ -61,4 +61,5 @@ export type {
   LlmStreamEvent,
   LlmToolCall,
   LlmToolDefinition,
+  LlmUsage,
 } from "./types.js";

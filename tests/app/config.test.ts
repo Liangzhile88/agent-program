@@ -87,6 +87,7 @@ describe("parseAppConfig", () => {
     );
 
     expect(config.webSearch).toBe(true);
+    expect(config.webSearchDefaultLimit).toBe(5);
   });
 
   it("allows web-search to be disabled explicitly", () => {
@@ -118,5 +119,35 @@ describe("parseAppConfig", () => {
 
     expect(config.webSearch).toBe(true);
     expect(config.webFetch).toBe(false);
+  });
+
+  it("reserves part of the run token budget for finalization", () => {
+    const config = parseAppConfig([], {}, false);
+
+    expect(config.maxTokens).toBe(500_000);
+    expect(config.finalizationReserveTokens).toBe(50_000);
+    expect(config.maxSources).toBe(20);
+    expect(config.maxCandidateUrls).toBe(80);
+    expect(config.maxSteps).toBe(14);
+    expect(config.maxToolCalls).toBe(40);
+  });
+
+  it("reads soft source and hard candidate limits from file config", () => {
+    const config = parseAppConfig([], {}, false, {
+      maxSources: 30,
+      maxCandidateUrls: 80,
+    });
+
+    expect(config.maxSources).toBe(30);
+    expect(config.maxCandidateUrls).toBe(80);
+  });
+
+  it("requires the finalization reserve to be smaller than the run budget", () => {
+    expect(() =>
+      parseAppConfig([], {}, false, {
+        maxTokens: 10_000,
+        finalizationReserveTokens: 10_000,
+      }),
+    ).toThrow("必须小于 maxTokens");
   });
 });

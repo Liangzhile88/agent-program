@@ -78,7 +78,10 @@ export type LlmStreamEvent =
     };
 
 export interface LlmProvider {
-  readonly complete: (request: LlmRequest) => Promise<LlmResult>;
+  readonly complete: (
+    request: LlmRequest,
+    signal?: AbortSignal,
+  ) => Promise<LlmResult>;
   readonly stream?: (
     request: LlmRequest,
     signal?: AbortSignal,
@@ -278,6 +281,7 @@ try {
 - 网络超时、`408`、`409`、`429` 和 `5xx` 可以按 `isRetryableStatus()` 判断后重试。
 - 流式调用一旦向调用方输出过 `text-delta`，不应在自动重试后从头拼接内容，否则会产生重复文本。
 - 调用方通过 `AbortSignal` 取消请求；适配器必须把信号传给底层网络请求。
+- 非流式和流式调用都必须支持取消；`LlmResult.usage` 可选返回输入、输出和总 Token 数。
 - 适配器停止发送事件前，应尽量发送 `done` 或抛出可识别的错误。
 
 ## 内部文件依赖图

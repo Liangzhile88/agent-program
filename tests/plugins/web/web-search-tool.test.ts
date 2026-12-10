@@ -91,4 +91,57 @@ describe("web-search Agent Tool", () => {
     });
     expect(output.results[0]?.source.id).toMatch(/^src_[a-f0-9]{20}$/u);
   });
+
+  it("returns summaries only and never embeds full page content", async () => {
+    let requestedNeedContent: boolean | undefined;
+    const contentProvider: SearchProvider = {
+      id: "content-search",
+      label: "Content Search",
+      capabilities: {
+        searchTypes: ["web"],
+        supportsContent: true,
+        supportsDateFilter: true,
+        supportsSiteFilter: true,
+        supportsLanguageFilter: true,
+        minLimit: 1,
+        maxLimit: 50,
+      },
+      search: async (request) => {
+        requestedNeedContent = request.needContent;
+        return {
+          providerId: "content-search",
+          query: request.query,
+          billable: true,
+          results: [
+            {
+              providerId: "content-search",
+              title: "正文来源",
+              url: "https://example.com/full",
+              snippet: "短摘要",
+              summary: "较长摘要",
+              content: "整页正文不应进入工具结果",
+              siteName: "Example",
+              publishedAt: null,
+              rankScore: 1,
+              authority: 2,
+            },
+          ],
+        };
+      },
+    };
+    const tool = createWebSearchTool({
+      registry: new SearchProviderRegistry([contentProvider]),
+      scope: createResearchScope(),
+    });
+    const output = (await tool.execute({
+      query: "正文",
+      needContent: true,
+    })) as WebSearchToolResult;
+
+    expect(requestedNeedContent).toBe(false);
+    expect(output.results[0]?.hasContent).toBe(true);
+    expect(output.results[0]?.summary).toBe("较长摘要");
+    expect(output.results[0]?.source.text).toBe("较长摘要");
+    expect(JSON.stringify(output)).not.toContain("整页正文");
+  });
 });

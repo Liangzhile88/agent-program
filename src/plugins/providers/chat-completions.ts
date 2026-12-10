@@ -57,6 +57,11 @@ interface ChatResponseMessage {
 
 interface ChatResponse {
   readonly model?: string;
+  readonly usage?: {
+    readonly prompt_tokens?: number;
+    readonly completion_tokens?: number;
+    readonly total_tokens?: number;
+  };
   readonly choices?: readonly {
     readonly message?: ChatResponseMessage;
     readonly finish_reason?: string | null;
@@ -348,9 +353,12 @@ export function createChatCompletionsProvider<const Id extends string>(
 
   return {
     id: config.id,
-    complete: async (request: LlmRequest): Promise<LlmResult> => {
+    complete: async (
+      request: LlmRequest,
+      signal?: AbortSignal,
+    ): Promise<LlmResult> => {
       const model = resolveModel(request, config.model, config.label);
-      const response = await send(request, model, false);
+      const response = await send(request, model, false, signal);
       let data: ChatResponse;
 
       try {
@@ -373,11 +381,25 @@ export function createChatCompletionsProvider<const Id extends string>(
       }
 
       const toolCalls = parseToolCalls(message);
+      const inputTokens = data.usage?.prompt_tokens;
+      const outputTokens = data.usage?.completion_tokens;
+      const totalTokens = data.usage?.total_tokens;
       return {
         model: data.model ?? model,
         content: message.content ?? "",
         finishReason: choice.finish_reason ?? null,
         ...(toolCalls.length === 0 ? {} : { toolCalls }),
+        ...(inputTokens === undefined ||
+        outputTokens === undefined ||
+        totalTokens === undefined
+          ? {}
+          : {
+              usage: {
+                inputTokens,
+                outputTokens,
+                totalTokens,
+              },
+            }),
       };
     },
     stream: async function* (

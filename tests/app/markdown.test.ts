@@ -5,7 +5,7 @@ import { renderMarkdown } from "../../src/app/tui/markdown.js";
 import { createTheme } from "../../src/app/tui/theme.js";
 
 describe("renderMarkdown", () => {
-  it("renders headings, bold labels, lists and a terminal table", () => {
+  it("renders headings, labels and table rows as a clear list", () => {
     const rendered = renderMarkdown(
       [
         "## 事件概览",
@@ -27,14 +27,31 @@ describe("renderMarkdown", () => {
     expect(rendered).toContain("◆ 事件概览");
     expect(rendered).toContain("▌ 核心事实");
     expect(rendered).toContain("• 第一条");
-    expect(rendered).toContain("┌");
-    expect(rendered).toContain("┬");
-    expect(rendered).toContain("已确认");
+    expect(rendered).toContain("• 已确认：有直接证据");
+    expect(rendered).toContain("• 未知：暂无公开信息");
+    expect(rendered).not.toContain("┌");
+    expect(rendered).not.toContain("┬");
     expect(rendered).not.toContain("| --- |");
     expect(rendered).not.toContain("**");
   });
 
-  it("keeps table and code-block lines inside the available width", () => {
+  it("keeps the first column header when converting wide tables", () => {
+    const rendered = renderMarkdown(
+      [
+        "| 时间 | 事件 | 影响 |",
+        "| --- | --- | --- |",
+        "| 2024年 | 发布 | 增长 |",
+      ].join("\n"),
+      createTheme(false),
+      60,
+    );
+
+    expect(rendered).toContain("• 时间：2024年");
+    expect(rendered).toContain("事件：发布");
+    expect(rendered).toContain("影响：增长");
+  });
+
+  it("keeps converted lists and code blocks inside the available width", () => {
     const rendered = renderMarkdown(
       [
         "| 类型 | 很长的说明文字 |",

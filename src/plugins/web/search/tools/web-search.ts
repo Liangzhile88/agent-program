@@ -166,13 +166,6 @@ function parseRequest(
     );
   }
 
-  if (
-    input.needContent !== undefined &&
-    typeof input.needContent !== "boolean"
-  ) {
-    throw new WebSearchInputError("needContent 必须是布尔值。");
-  }
-
   const originalQuestion = optionalString(
     input.originalQuestion,
     "originalQuestion",
@@ -186,7 +179,7 @@ function parseRequest(
   return {
     query,
     limit,
-    needContent: input.needContent === true,
+    needContent: false,
     searchType: parseSearchType(input.searchType),
     ...(originalQuestion === undefined ? {} : { originalQuestion }),
     ...(localization === undefined ? {} : { localization }),
@@ -210,7 +203,7 @@ export function createWebSearchTool(
   return {
     name: "web-search",
     description:
-      "在允许的公开来源中搜索网页，返回来源 ID、标题、URL、摘要和权威性信息。",
+      "在允许的公开来源中搜索网页，返回来源 ID、标题、URL、摘要和权威性信息。不返回网页正文；需要正文时对结果 URL 调用 web-fetch。",
     category: "search",
     inputSchema: {
       type: "object",
@@ -227,10 +220,6 @@ export function createWebSearchTool(
           type: "integer",
           minimum: 1,
           maximum: 50,
-        },
-        needContent: {
-          type: "boolean",
-          description: "是否请求网页正文",
         },
         searchType: {
           type: "string",
@@ -277,7 +266,7 @@ export function createWebSearchTool(
         options.providerId === undefined
           ? options.registry.getDefault()
           : options.registry.get(options.providerId);
-      const defaultLimit = options.defaultLimit ?? 10;
+      const defaultLimit = options.defaultLimit ?? 5;
       const maxLimit = Math.min(
         options.maxLimit ?? provider.capabilities.maxLimit,
         provider.capabilities.maxLimit,
@@ -294,12 +283,6 @@ export function createWebSearchTool(
       if (!provider.capabilities.searchTypes.includes(request.searchType)) {
         throw new WebSearchInputError(
           `${provider.label} 不支持 ${request.searchType} 搜索。`,
-        );
-      }
-
-      if (!provider.capabilities.supportsContent && request.needContent) {
-        throw new WebSearchInputError(
-          `${provider.label} 不支持网页正文。`,
         );
       }
 

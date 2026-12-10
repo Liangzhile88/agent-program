@@ -1,10 +1,10 @@
-import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 
 import {
   AgentChatSession,
   ChatSession,
 } from "../chat/index.js";
+import { AgentLoopBudgetError } from "../../core/agent-loop/index.js";
 import {
   type AppConfig,
   type ProviderName,
@@ -16,8 +16,12 @@ import { formatAgentToolEvent } from "../tool-events.js";
 import {
   panel,
   terminalWidth,
+  truncateVisible,
+  viewWidth,
+  visibleWidth,
 } from "./layout.js";
 import { extractHttpLinks } from "./links.js";
+import { renderLogo } from "./logo.js";
 import { renderMarkdown } from "./markdown.js";
 import { createTheme, type AppTheme } from "./theme.js";
 import {
@@ -26,10 +30,8 @@ import {
   type WebRuntimeStatus,
 } from "./web-status.js";
 
-function displayPath(path: string): string {
-  const home = homedir();
-  return path.startsWith(home) ? `~${path.slice(home.length)}` : path;
-}
+const COMPACT_LABEL_WIDTH = 9;
+const WIDE_LABEL_WIDTH = 12;
 
 function field(
   theme: AppTheme,
@@ -37,20 +39,12 @@ function field(
   value: string,
   compact = false,
 ): string {
-  return `${theme.muted(`${label}${" ".repeat(compact ? Math.max(1, 7 - label.length) : Math.max(1, 12 - label.length))}`)}${value}`;
+  const width = compact ? COMPACT_LABEL_WIDTH : WIDE_LABEL_WIDTH;
+  return `${theme.muted(`${label}${" ".repeat(Math.max(1, width - label.length))}`)}${value}`;
 }
 
 function routingLabel(mode: string): string {
   return mode === "AUTO" ? "AUTO · ADAPTIVE" : `${mode} · PINNED`;
-}
-
-function engineBadge(
-  theme: AppTheme,
-  engine: SearchEngineStatus,
-): string {
-  return engine.configured
-    ? `${theme.success("●")} ${theme.info(engine.label)}`
-    : `${theme.muted("○")} ${theme.muted(engine.label)}`;
 }
 
 function engineStatusLine(
@@ -72,100 +66,150 @@ function engineStatusLine(
   return `${theme.muted(label)}${state}   ${theme.muted(engine.capabilities.join(" · "))}`;
 }
 
+function compactToolName(name: string): string {
+  switch (name) {
+    case "web-search":
+      return "search";
+    case "web-fetch":
+      return "fetch";
+    case "web-assets":
+      return "assets";
+    case "web-image-search":
+      return "images";
+    default:
+      return name;
+  }
+}
+
+function buildHeaderRows(
+  theme: AppTheme,
+  active: ActiveProvider,
+  web: WebRuntimeStatus,
+  compact: boolean,
+): readonly string[] {
+  const searchState = web.searchEnabled
+    ? `${theme.warning(web.searchMode)}  ${theme.muted(`· ${web.configuredEngineCount}/3 engines`)}`
+    : theme.muted("off");
+  const engineNames = web.engines
+    .filter((engine) => engine.configured)
+    .map((engine) => engine.label);
+  const engineValue = !web.searchEnabled
+    ? "off"
+    : engineNames.length > 0
+      ? engineNames.join(" · ")
+      : "none";
+  const toolNames = web.tools.map(compactToolName);
+  const toolValue = compact
+    ? `${toolNames.length} tools`
+    : toolNames.length > 0
+      ? toolNames.join(" · ")
+      : "none";
+  const hintValue = compact
+    ? "/help for commands"
+    : "Ask anything · /help for commands";
+  const row = (label: string, value: string): string =>
+    `${theme.muted(label.padEnd(6))}${value}`;
+
+  return [
+    theme.bold(theme.accent("Terminal Research Agent")),
+    row(
+      "模型",
+      `${theme.info(active.label)}  ${theme.muted("·")}  ${theme.accent(active.model)}`,
+    ),
+    row("搜索", searchState),
+    row("引擎", theme.muted(engineValue)),
+    row("工具", theme.muted(toolValue)),
+    row("提示", theme.muted(hintValue)),
+  ];
+}
+
+function composeHero(
+  theme: AppTheme,
+  logo: readonly string[],
+  rows: readonly string[],
+  contentWidth: number,
+): readonly string[] {
+  const offset = Math.max(
+    0,
+    Math.floor((logo.length - rows.length) / 2),
+  );
+  const heroRows = logo.map((line, index) => {
+    const text = rows[index - offset];
+    return text === undefined
+      ? line
+      : `${line}  ${theme.muted("│")}  ${text}`;
+  });
+  const heroWidth = Math.max(
+    0,
+    ...heroRows.map((line) => visibleWidth(line)),
+  );
+  const padding = " ".repeat(
+    Math.max(0, Math.floor((contentWidth - heroWidth) / 2)),
+  );
+  return heroRows.map((line) => `${padding}${line}`);
+}
+
 function printHeader(
   theme: AppTheme,
   active: ActiveProvider,
-  messageCount: number,
   web: WebRuntimeStatus,
 ): void {
-  const compact = terminalWidth() < 72;
-  const toolsRow =
-    web.tools.length === 0
-      ? field(theme, "TOOLS", theme.muted("none"), compact)
-      : compact
-        ? field(
-            theme,
-            "TOOLS",
-            `${theme.success(`${web.tools.length} online`)}  ${theme.muted("·  /status")}`,
-            true,
-          )
-        : field(
-            theme,
-            "TOOLS",
-            theme.success(web.tools.join("  ·  ")),
-          );
-  const statusRows = compact
-    ? [
-        field(
-          theme,
-          "STATUS",
-          `${theme.success("● READY")}  ${theme.muted("·")}  ${theme.info(active.label)}`,
-          true,
-        ),
-        field(
-          theme,
-          "CORE",
-          `${theme.accent(active.model)}  ${theme.muted("·")}  ${messageCount} msg`,
-          true,
-        ),
-        field(theme, "DIR", theme.muted(displayPath(process.cwd())), true),
-      ]
-    : [
-        field(
-          theme,
-          "STATUS",
-          `${theme.success("● READY")}  ${theme.muted("·")}  ${theme.info(active.label)}  ${theme.muted("·")}  ${theme.accent(active.model)}`,
-        ),
-        field(theme, "SESSION", theme.muted(`${messageCount} messages`)),
-        field(
-          theme,
-          "WORKSPACE",
-          theme.muted(displayPath(process.cwd())),
-        ),
-      ];
-  const engineBadges = web.engines.map((engine) =>
-    engineBadge(theme, engine),
-  );
-  const engineSummary = engineBadges.join("   ");
-  const compactEngineRows = [
-    field(
-      theme,
-      "ENGINES",
-      engineBadges.slice(0, 2).join("  "),
-      true,
-    ),
-    ...engineBadges
-      .slice(2)
-      .map((badge) => `${" ".repeat(8)}${badge}`),
-  ];
-  const searchState = web.searchEnabled
-    ? theme.warning(routingLabel(web.searchMode))
-    : theme.muted("OFF");
-  const searchRows = compact
-    ? [
-        field(
-          theme,
-          "SEARCH",
-          `${searchState}  ${theme.muted(`${web.configuredEngineCount}/3`)}`,
-          true,
-        ),
-        ...compactEngineRows,
-      ]
-    : [
-        field(
-          theme,
-          "SEARCH",
-          `${searchState}   ${engineSummary}`,
-        ),
-      ];
+  const width = viewWidth();
+  const logo =
+    terminalWidth() >= 32 ? renderLogo(theme.enabled) : [];
+  const rows = buildHeaderRows(theme, active, web, width < 60);
+  const titleRight = theme.success("● READY");
+
+  process.stdout.write("\n");
+
+  if (logo.length > 0 && width >= 80) {
+    const hero = composeHero(theme, logo, rows, width - 4);
+    process.stdout.write(
+      `${panel(theme, "DSH  //  研究助手", hero, {
+        width,
+        titleRight,
+        borderColor: theme.info,
+      })}\n\n`,
+    );
+    return;
+  }
+
+  if (logo.length > 0) {
+    process.stdout.write(
+      `${logo.map((line) => `  ${line}`).join("\n")}\n\n`,
+    );
+  }
 
   process.stdout.write(
-    `${panel(theme, "DSH  //  RESEARCH AGENT", [
-      ...statusRows,
-      ...searchRows,
-      toolsRow,
-    ])}\n\n`,
+    `${panel(theme, "DSH  //  研究助手", rows, {
+      width,
+      titleRight,
+      borderColor: theme.info,
+    })}\n\n`,
   );
+}
+
+function inputBoxTop(theme: AppTheme, model: string): string {
+  const width = viewWidth();
+  const hint = width >= 64 ? theme.muted("Ctrl+C 中断") : "";
+  const hintSegment = hint === "" ? "" : ` ${hint} `;
+  const title = truncateVisible(
+    `输入  //  ${model.toUpperCase()}`,
+    Math.max(0, width - 8 - visibleWidth(hintSegment)),
+  );
+  const fill = Math.max(
+    0,
+    width - visibleWidth(title) - visibleWidth(hintSegment) - 5,
+  );
+  return `${theme.info("╭─ ")}${theme.bold(theme.accent(title))}${theme.info(` ${"─".repeat(fill)}`)}${hintSegment}${theme.info("╮")}\n`;
+}
+
+function inputBoxBottom(theme: AppTheme): string {
+  return `${theme.info(`╰${"─".repeat(viewWidth() - 2)}╯`)}\n`;
+}
+
+function inputPrompt(theme: AppTheme): string {
+  return `${theme.info("│")} ${theme.accent("❯")} `;
 }
 
 function printHelp(theme: AppTheme): void {
@@ -185,7 +229,9 @@ function printHelp(theme: AppTheme): void {
       `${theme.accent("/web-fetch")}  查看网页抓取状态`,
       "",
       theme.muted("Ctrl+C  中断当前回答；空闲时退出。"),
-    ])}\n\n`,
+    ], {
+      width: viewWidth(),
+    })}\n\n`,
   );
 }
 
@@ -204,7 +250,9 @@ function printSearchStatus(
       ),
       "",
       `${theme.muted("POLICY")}      ${theme.muted("quality · latency · fallback · exploration")}`,
-    ])}\n\n`,
+    ], {
+      width: viewWidth(),
+    })}\n\n`,
   );
 }
 
@@ -213,6 +261,14 @@ function printProviderStatus(
   active: ActiveProvider,
   session: { readonly messages: readonly unknown[] },
   web: WebRuntimeStatus,
+  limits: {
+    readonly maxSteps: number;
+    readonly maxToolCalls: number;
+    readonly maxTokens: number;
+    readonly finalizationReserveTokens: number;
+    readonly maxSources: number;
+    readonly maxCandidateUrls: number;
+  },
 ): void {
   const compact = terminalWidth() < 72;
   process.stdout.write(
@@ -250,23 +306,36 @@ function printProviderStatus(
           ? theme.success(web.tools.join(" · "))
           : theme.muted("none"),
       ),
-    ])}\n\n`,
+      "",
+      theme.muted("RUN LIMITS"),
+      field(theme, "TIME", theme.success("unlimited")),
+      field(theme, "STEPS", String(limits.maxSteps)),
+      field(theme, "TOOL CALLS", String(limits.maxToolCalls)),
+      field(theme, "TOKENS", String(limits.maxTokens)),
+      field(
+        theme,
+        "RESERVE",
+        String(limits.finalizationReserveTokens),
+      ),
+      field(theme, "SOURCES", `${limits.maxSources} soft`),
+      field(
+        theme,
+        "CANDIDATES",
+        `${limits.maxCandidateUrls} hard`,
+      ),
+    ], {
+      width: viewWidth(),
+    })}\n\n`,
   );
 }
 
 function clearScreen(
   theme: AppTheme,
   active: ActiveProvider,
-  session: { readonly messages: readonly unknown[] },
   web: WebRuntimeStatus,
 ): void {
   process.stdout.write("\u001b[2J\u001b[H");
-  printHeader(
-    theme,
-    active,
-    session.messages.length,
-    web,
-  );
+  printHeader(theme, active, web);
 }
 
 function formatError(error: unknown): string {
@@ -278,7 +347,8 @@ function printMarkdownResponse(
   model: string,
   markdown: string,
 ): void {
-  const contentWidth = Math.max(16, terminalWidth() - 4);
+  const width = viewWidth();
+  const contentWidth = Math.max(16, width - 4);
   const rendered = renderMarkdown(markdown, theme, contentWidth);
   process.stdout.write(
     `${panel(
@@ -288,6 +358,7 @@ function printMarkdownResponse(
       {
         borderColor: theme.info,
         titleColor: theme.info,
+        width,
       },
     )}\n`,
   );
@@ -295,7 +366,7 @@ function printMarkdownResponse(
   const links = extractHttpLinks(markdown);
   if (links.length > 0) {
     process.stdout.write(
-      `\n${theme.bold(theme.info("LINKS  /  OPEN"))}\n${theme.info("─".repeat(terminalWidth()))}\n${links.join("\n")}\n`,
+      `\n${theme.bold(theme.info("LINKS  /  OPEN"))}\n${theme.info("─".repeat(width))}\n${links.join("\n")}\n`,
     );
   }
 }
@@ -323,6 +394,11 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
         systemPrompt,
         tools,
         maxSteps: config.maxSteps,
+        maxToolCalls: config.maxToolCalls,
+        maxTokens: config.maxTokens,
+        finalizationReserveTokens: config.finalizationReserveTokens,
+        maxSources: config.maxSources,
+        maxCandidateUrls: config.maxCandidateUrls,
         temperature: config.temperature,
         ...(config.maxOutputTokens === undefined
           ? {}
@@ -341,18 +417,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
   let activeAbort: AbortController | null = null;
   let exitRequested = false;
 
-  printHeader(
-    theme,
-    active,
-    session.messages.length,
-    webRuntime,
-  );
-  process.stdout.write(
-    `${panel(theme, "QUICK START", [
-      `${theme.success("›")} 输入任务，按 Enter 发送`,
-      `${theme.muted("commands")}  ${theme.accent("/help")}  ${theme.accent("/status")}  ${theme.accent("/quit")}`,
-    ])}\n\n`,
-  );
+  printHeader(theme, active, webRuntime);
 
   const readline = createInterface({
     input: process.stdin,
@@ -361,9 +426,8 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
   });
 
   const showPrompt = (): void => {
-    readline.setPrompt(
-      `${theme.muted(`[${active.model}]`)} ${theme.accent("You")} ${theme.muted("›")} `,
-    );
+    process.stdout.write(inputBoxTop(theme, active.model));
+    readline.setPrompt(inputPrompt(theme));
     readline.prompt();
   };
 
@@ -375,6 +439,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
 
     exitRequested = true;
     process.stdout.write("\n");
+    process.stdout.write(inputBoxBottom(theme));
     readline.close();
   });
 
@@ -405,6 +470,15 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
           active,
           session,
           webRuntime,
+          {
+            maxSteps: config.maxSteps,
+            maxToolCalls: config.maxToolCalls,
+            maxTokens: config.maxTokens,
+            finalizationReserveTokens:
+              config.finalizationReserveTokens,
+            maxSources: config.maxSources,
+            maxCandidateUrls: config.maxCandidateUrls,
+          },
         );
         return true;
       case "/web-search":
@@ -470,12 +544,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
         return true;
       case "/clear":
         session.clear();
-        clearScreen(
-          theme,
-          active,
-          session,
-          webRuntime,
-        );
+        clearScreen(theme, active, webRuntime);
         return true;
       case "/quit":
       case "/exit":
@@ -494,7 +563,6 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     const controller = new AbortController();
     activeAbort = controller;
     let started = false;
-    let toolErrorReported = false;
 
     try {
       if (session instanceof AgentChatSession) {
@@ -504,9 +572,6 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
         const output = await session.send(input, {
           signal: controller.signal,
           onEvent: (event) => {
-            if (event.type === "tool-error") {
-              toolErrorReported = true;
-            }
             const line = formatAgentToolEvent(event, theme);
 
             if (line !== null) {
@@ -543,7 +608,7 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
         process.stdout.write(
           `\n${theme.warning("!")} 已中断当前回答。\n\n`,
         );
-      } else if (!toolErrorReported) {
+      } else if (!(error instanceof AgentLoopBudgetError)) {
         process.stdout.write(
           `\n${theme.danger("×")} ${formatError(error)}\n\n`,
         );
@@ -556,6 +621,8 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
   showPrompt();
 
   for await (const line of readline) {
+    process.stdout.write(inputBoxBottom(theme));
+
     if (exitRequested) {
       break;
     }
@@ -592,6 +659,11 @@ export async function runInteractiveChat(config: AppConfig): Promise<void> {
     if (!exitRequested) {
       showPrompt();
     }
+  }
+
+  if (!exitRequested) {
+    process.stdout.write("\n");
+    process.stdout.write(inputBoxBottom(theme));
   }
 
   process.stdout.write(theme.muted("会话已结束。\n"));

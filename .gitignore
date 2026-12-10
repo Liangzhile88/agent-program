@@ -12,3 +12,5 @@ coverage/
 .dsh/cache/
 .dsh/logs/
 .dsh/sessions/
+
+eval/results/

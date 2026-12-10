@@ -1,14 +1,25 @@
+import {
+  AgentLoopBudgetError,
+  runAgentLoop,
+} from "../../core/agent-loop/index.js";
 import type {
   AgentLoopEvent,
   AgentLoopResult,
 } from "../../core/agent-loop/index.js";
-import { runAgentLoop } from "../../core/agent-loop/index.js";
 import type { AgentDefinition } from "../../core/agent/types.js";
 import type { AgentTool } from "../../core/tools/index.js";
+import {
+  buildQuestionStrategyPrompt,
+  classifyQuestion,
+} from "../../core/runtime/index.js";
 import type {
   LlmMessage,
   LlmProvider,
 } from "../../core/llm/types.js";
+import { compactToolOutputForModel } from "../tool-output.js";
+import { selectFinalizationEvidence } from "../finalization-evidence.js";
+import { researchBudgetFor } from "../research-budget.js";
+import { createResearchGuard } from "../research-guard.js";
 
 export interface AgentChatSessionOptions {
   readonly provider: LlmProvider;
@@ -18,6 +29,13 @@ export interface AgentChatSessionOptions {
   readonly tools: readonly AgentTool[];
   readonly history?: readonly LlmMessage[];
   readonly maxSteps?: number;
+  readonly maxToolCalls?: number;
+  readonly maxTokens?: number;
+  readonly finalizationReserveTokens?: number;
+  readonly maxSources?: number;
+  readonly maxCandidateUrls?: number;
+  readonly maxSearchCalls?: number;
+  readonly maxBlockedCalls?: number;
   readonly temperature?: number;
   readonly maxOutputTokens?: number;
 }
@@ -30,6 +48,13 @@ export class AgentChatSession {
   #messages: LlmMessage[];
   readonly #tools: readonly AgentTool[];
   readonly #maxSteps: number | undefined;
+  readonly #maxToolCalls: number | undefined;
+  readonly #maxTokens: number | undefined;
+  readonly #finalizationReserveTokens: number | undefined;
+  readonly #maxSources: number | undefined;
+  readonly #maxCandidateUrls: number | undefined;
+  readonly #maxSearchCalls: number | undefined;
+  readonly #maxBlockedCalls: number | undefined;
   readonly #temperature: number | undefined;
   readonly #maxOutputTokens: number | undefined;
 
@@ -41,6 +66,13 @@ export class AgentChatSession {
     this.#messages = [...(options.history ?? [])];
     this.#tools = options.tools;
     this.#maxSteps = options.maxSteps;
+    this.#maxToolCalls = options.maxToolCalls;
+    this.#maxTokens = options.maxTokens;
+    this.#finalizationReserveTokens = options.finalizationReserveTokens;
+    this.#maxSources = options.maxSources;
+    this.#maxCandidateUrls = options.maxCandidateUrls;
+    this.#maxSearchCalls = options.maxSearchCalls;
+    this.#maxBlockedCalls = options.maxBlockedCalls;
     this.#temperature = options.temperature;
     this.#maxOutputTokens = options.maxOutputTokens;
   }
@@ -86,29 +118,70 @@ export class AgentChatSession {
       readonly onEvent?: (event: AgentLoopEvent) => void;
     } = {},
   ): Promise<string> {
+    const questionProfile = classifyQuestion(input);
+    const budget = researchBudgetFor(questionProfile.kind);
+    const toolGuard = createResearchGuard(input, {
+      maxSearchCalls: this.#maxSearchCalls ?? budget.maxSearchCalls,
+      maxBlockedCalls: this.#maxBlockedCalls ?? budget.maxBlockedCalls,
+      ...(this.#maxCandidateUrls === undefined
+        ? {}
+        : { maxCandidateUrls: this.#maxCandidateUrls }),
+    });
     const agent: AgentDefinition = {
       id: "dsh",
       model: this.#model,
-      systemPrompt: this.#systemPrompt,
+      systemPrompt: [
+        this.#systemPrompt,
+        buildQuestionStrategyPrompt(questionProfile),
+      ].join("\n\n"),
       tools: this.#tools,
     };
-    const result: AgentLoopResult = await runAgentLoop({
-      agent,
-      provider: this.#provider,
-      input,
-      history: this.#messages,
-      ...(this.#maxSteps === undefined ? {} : { maxSteps: this.#maxSteps }),
-      ...(this.#temperature === undefined
-        ? {}
-        : { temperature: this.#temperature }),
-      ...(this.#maxOutputTokens === undefined
-        ? {}
-        : { maxOutputTokens: this.#maxOutputTokens }),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-      ...(options.onEvent === undefined
-        ? {}
-        : { onEvent: options.onEvent }),
-    });
+    let result: AgentLoopResult;
+
+    try {
+      result = await runAgentLoop({
+        agent,
+        provider: this.#provider,
+        input,
+        history: this.#messages,
+        ...(this.#maxSteps === undefined ? {} : { maxSteps: this.#maxSteps }),
+        ...(this.#maxToolCalls === undefined
+          ? {}
+          : { maxToolCalls: this.#maxToolCalls }),
+        ...(this.#maxTokens === undefined
+          ? {}
+          : { maxTokens: this.#maxTokens }),
+        ...(this.#finalizationReserveTokens === undefined
+          ? {}
+          : {
+              finalizationReserveTokens:
+                this.#finalizationReserveTokens,
+            }),
+        toolGuard,
+        serializeToolOutput: compactToolOutputForModel,
+        finalizationEvidence: (messages) =>
+          selectFinalizationEvidence(messages, {
+            ...(this.#maxSources === undefined
+              ? {}
+              : { maxSources: this.#maxSources }),
+          }),
+        ...(this.#temperature === undefined
+          ? {}
+          : { temperature: this.#temperature }),
+        ...(this.#maxOutputTokens === undefined
+          ? {}
+          : { maxOutputTokens: this.#maxOutputTokens }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.onEvent === undefined
+          ? {}
+          : { onEvent: options.onEvent }),
+      });
+    } catch (error) {
+      if (error instanceof AgentLoopBudgetError) {
+        this.#messages = [...error.messages.slice(1)];
+      }
+      throw error;
+    }
 
     this.#messages = result.messages.slice(1);
     return result.output;

@@ -19,7 +19,10 @@
     "chat": "tsx src/app/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "eval": "tsx eval/run.ts",
+    "eval:mock": "tsx eval/run.ts --mode mock",
+    "eval:live": "tsx eval/run.ts --mode live"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

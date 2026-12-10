@@ -92,7 +92,7 @@ export class ChatSession {
         yield event;
       }
     } else {
-      const result = await this.#provider.complete(request);
+      const result = await this.#provider.complete(request, signal);
       yield { type: "start", model: result.model };
 
       if (result.content.length > 0) {

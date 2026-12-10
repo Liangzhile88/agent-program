@@ -20,9 +20,11 @@ export interface AppConfigFile {
   readonly webFetchProvider?: string;
   readonly webFetchMaxChars?: number;
   readonly maxSources?: number;
+  readonly maxCandidateUrls?: number;
   readonly maxToolCalls?: number;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
+  readonly finalizationReserveTokens?: number;
 }
 
 export interface LoadedAppConfig {

@@ -30,6 +30,6 @@ const webSearch = createWebSearchTool({
 });
 ```
 
-`web-search` 返回经过 `ResearchScope` 域名过滤和 URL 去重后的来源。默认不把完整网页正文塞入模型上下文；需要正文时可设置 `needContent=true`。
+`web-search` 返回经过 `ResearchScope` 域名过滤和 URL 去重后的来源。结果只包含摘要，不会内嵌完整网页正文；需要正文时对具体结果 URL 调用 `web-fetch`。
 
 后续 `web-fetch` 和 `web-browser` 会与 `web-search` 并列放在 `plugins/web` 下。

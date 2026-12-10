@@ -13,6 +13,12 @@ export function terminalWidth(): number {
   return Math.max(40, Math.min(process.stdout.columns ?? 100, 140));
 }
 
+export const VIEW_MAX_WIDTH = 88;
+
+export function viewWidth(): number {
+  return Math.min(terminalWidth(), VIEW_MAX_WIDTH);
+}
+
 export function stripAnsi(value: string): string {
   return value.replace(ANSI_PATTERN, "");
 }
@@ -161,6 +167,7 @@ export function wrapAnsi(value: string, maximumWidth: number): string[] {
 export interface PanelOptions {
   readonly borderColor?: (value: string) => string;
   readonly titleColor?: (value: string) => string;
+  readonly titleRight?: string;
   readonly width?: number;
 }
 
@@ -173,14 +180,25 @@ export function panel(
   const width = Math.max(20, options.width ?? terminalWidth());
   const border = options.borderColor ?? theme.muted;
   const titleColor = options.titleColor ?? theme.accent;
-  const accessibleTitle = truncateVisible(title, Math.max(0, width - 8));
+  const titleRight = options.titleRight ?? "";
+  const rightWidth = visibleWidth(titleRight);
+  const rightSegment = titleRight === "" ? "" : ` ${titleRight} `;
+  const accessibleTitle = truncateVisible(
+    title,
+    Math.max(0, width - 8 - rightWidth),
+  );
   const titleWidth = visibleWidth(accessibleTitle);
-  const topFill = Math.max(0, width - titleWidth - 5);
+  const topFill = Math.max(
+    0,
+    width - titleWidth - visibleWidth(rightSegment) - 5,
+  );
   const contentWidth = Math.max(1, width - 4);
   const top = [
     border("╭─ "),
     theme.bold(titleColor(accessibleTitle)),
-    border(` ${"─".repeat(topFill)}╮`),
+    border(` ${"─".repeat(topFill)}`),
+    rightSegment,
+    border("╮"),
   ].join("");
   const bottom = border(`╰${"─".repeat(width - 2)}╯`);
 

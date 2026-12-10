@@ -9,7 +9,7 @@
   "webSearch": {
     "enabled": true,
     "provider": "auto",
-    "defaultLimit": 10,
+    "defaultLimit": 5,
     "maxLimit": 50
   },
   "webFetch": {
@@ -21,9 +21,11 @@
     "allowedDomains": [],
     "blockedDomains": [],
     "maxSources": 20,
-    "maxToolCalls": 30,
-    "maxSteps": 8,
-    "maxTokens": 60000
+    "maxCandidateUrls": 80,
+    "maxToolCalls": 40,
+    "maxSteps": 14,
+    "maxTokens": 500000,
+    "finalizationReserveTokens": 50000
   },
   "output": {
     "color": true

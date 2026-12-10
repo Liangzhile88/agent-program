@@ -1,8 +1,6 @@
 import {
-  padVisible,
   panel,
   stripAnsi,
-  visibleWidth,
   wrapAnsi,
 } from "./layout.js";
 import { hyperlink } from "./links.js";
@@ -108,61 +106,7 @@ function isTableSeparator(line: string): boolean {
   );
 }
 
-function tableCellLines(
-  theme: AppTheme,
-  value: string,
-  width: number,
-  header: boolean,
-): string[] {
-  const rendered = header
-    ? theme.bold(theme.info(plainInline(value)))
-    : renderInline(theme, value);
-  const styled = rendered;
-  return wrapAnsi(styled, width);
-}
-
-function allocateColumnWidths(
-  headers: readonly string[],
-  rows: readonly (readonly string[])[],
-  availableWidth: number,
-): number[] {
-  const natural = headers.map((header, columnIndex) => {
-    const values = [
-      plainInline(header),
-      ...rows.map((row) => plainInline(row[columnIndex] ?? "")),
-    ];
-    return Math.max(4, ...values.map((value) => visibleWidth(value)));
-  });
-  const minimum = headers.map(() => 4);
-  const widths = natural.map((value, index) =>
-    Math.min(value, Math.max(minimum[index] ?? 4, availableWidth)),
-  );
-
-  while (
-    widths.reduce((total, value) => total + value, 0) > availableWidth
-  ) {
-    let widestIndex = -1;
-    let widestValue = -1;
-
-    for (let index = 0; index < widths.length; index += 1) {
-      const value = widths[index] ?? 0;
-      if (value > (minimum[index] ?? 4) && value > widestValue) {
-        widestIndex = index;
-        widestValue = value;
-      }
-    }
-
-    if (widestIndex < 0) {
-      break;
-    }
-
-    widths[widestIndex] = widestValue - 1;
-  }
-
-  return widths;
-}
-
-function renderTable(
+function renderTableAsList(
   theme: AppTheme,
   headers: readonly string[],
   rows: readonly (readonly string[])[],
@@ -174,63 +118,59 @@ function renderTable(
     return [];
   }
 
-  const overhead = columnCount * 3 + 1;
-  const availableWidth = maximumWidth - overhead;
-
-  if (availableWidth < columnCount * 4) {
-    return rows.flatMap((row) =>
-      wrapAnsi(
-        theme.muted("│ ") + renderInline(theme, row.join(" · ")),
-        maximumWidth,
-      ),
-    );
+  if (columnCount === 1) {
+    return rows.flatMap((row) => {
+      const wrapped = wrapAnsi(
+        renderInline(theme, row[0] ?? ""),
+        Math.max(1, maximumWidth - 4),
+      );
+      return wrapped.map((line, index) =>
+        index === 0
+          ? `  ${theme.info("•")} ${line}`
+          : `    ${line}`,
+      );
+    });
   }
 
-  const widths = allocateColumnWidths(headers, rows, availableWidth);
-  const border = theme.info;
-  const line = (left: string, middle: string, right: string): string =>
-    border(
-      `${left}${widths.map((width) => "─".repeat(width + 2)).join(middle)}${right}`,
-    );
-  const output = [line("┌", "┬", "┐")];
+  if (columnCount === 2) {
+    return rows.flatMap((row) => {
+      const key = row[0]?.trim() || headers[0] || "项目";
+      const value = row[1] ?? "";
+      const content = `${theme.bold(theme.info(plainInline(key)))}${theme.muted("：")}${renderInline(theme, value)}`;
+      const wrapped = wrapAnsi(content, Math.max(1, maximumWidth - 4));
+      return wrapped.map((line, index) =>
+        index === 0
+          ? `  ${theme.info("•")} ${line}`
+          : `    ${line}`,
+      );
+    });
+  }
 
-  const renderRow = (
-    cells: readonly string[],
-    header: boolean,
-  ): void => {
-    const wrapped = widths.map((width, index) =>
-      tableCellLines(
-        theme,
-        cells[index] ?? "",
-        width,
-        header,
-      ),
-    );
-    const height = Math.max(...wrapped.map((cell) => cell.length));
+  return rows.flatMap((row) => {
+    const output: string[] = [];
+    const firstLabel = headers[0]?.trim() || "项目";
+    const title = `${theme.muted(`${plainInline(firstLabel)}：`)}${renderInline(theme, row[0] ?? "")}`;
+    const titleLines = wrapAnsi(title, Math.max(1, maximumWidth - 4));
 
-    for (let rowIndex = 0; rowIndex < height; rowIndex += 1) {
+    titleLines.forEach((line, index) => {
       output.push(
-        `${border("│")} ${wrapped
-          .map((cell, index) =>
-            padVisible(cell[rowIndex] ?? "", widths[index] ?? 4),
-          )
-          .join(` ${border("│")} `)} ${border("│")}`,
+        index === 0
+          ? `  ${theme.info("•")} ${line}`
+          : `    ${line}`,
+      );
+    });
+
+    for (let columnIndex = 1; columnIndex < columnCount; columnIndex += 1) {
+      const label = headers[columnIndex] || `第 ${columnIndex + 1} 列`;
+      const content = `${theme.muted(`${plainInline(label)}：`)}${renderInline(theme, row[columnIndex] ?? "")}`;
+      const wrapped = wrapAnsi(content, Math.max(1, maximumWidth - 6));
+      output.push(
+        ...wrapped.map((line) => `      ${line}`),
       );
     }
-  };
 
-  renderRow(headers, true);
-  output.push(line("├", "┼", "┤"));
-
-  rows.forEach((row, rowIndex) => {
-    renderRow(row, false);
-    if (rowIndex < rows.length - 1) {
-      output.push(line("├", "┼", "┤"));
-    }
+    return output;
   });
-
-  output.push(line("└", "┴", "┘"));
-  return output;
 }
 
 function listLines(
@@ -322,7 +262,7 @@ export function renderMarkdown(
       }
 
       pushBlank();
-      output.push(...renderTable(theme, headers, rows, width));
+      output.push(...renderTableAsList(theme, headers, rows, width));
       pushBlank();
       continue;
     }

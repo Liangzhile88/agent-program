@@ -37,6 +37,17 @@ npm run dsh -- prompt "任务内容"
 - `dsh prompt` 单次执行
 - DeepSeek 与豆包 Seed 文本模型
 - 流式输出、超时和可重试错误
+- 可取消的非流式 Agent 模型调用与 Token usage 上报
+- 工具参数 Schema 校验、失败自恢复和工具调用预算
+- 搜索模型视图压缩：默认只向模型提供 5 条来源和简短摘要
+- 原始实体锚定、查询漂移拦截、重复查询和无进展检测
+- 所有题型统一 8 次搜索预算，被拦截查询不消耗搜索次数
+- 收尾来源软上限和候选 URL 硬安全上限分离
+- 最终回答 Token 预留，以及预算或无进展触发后的强制收尾
+- 稳定知识、时效信息、资源定位和研究分析的一次性策略路由
+- 不主动追问澄清；歧义问题在一次回答中列出假设和可能解释
+- 回答优先使用短段落和列表，不显示 Markdown 表格
+- Agent 运行不设总时长时间上限，单次网络请求仍保留超时
 - 进程内 Session 和研究范围预算
 - 研究 Brief、任务计划和通用工具注册
 - 来源、证据、结论和时间线模型
@@ -68,6 +79,8 @@ npm run dsh -- prompt "任务内容"
 | `dsh config show --sources` | 查看配置来源 |
 | `npm run typecheck` | TypeScript 类型检查 |
 | `npm test` | 运行测试 |
+| `npm run eval:mock` | 运行固定用例的 mock 评测 |
+| `npm run eval:live -- --limit 5` | 用真实 Provider 跑前 5 题评测 |
 | `npm run build` | 编译到 `dist/` |
 
 ## 配置
@@ -108,6 +121,7 @@ CLI 参数
 ```text
 agent-program/
 ├── .dsh/                    # 项目级 Agent 配置
+├── eval/                    # 固定用例和 mock/live 评测器
 └── src/
     ├── app/                 # dsh 入口、配置、聊天和 TUI
     ├── core/
@@ -143,6 +157,8 @@ agent-program/
 - [Web Search 插件设计](docs/web-search-plugin-design.md)
 - [Web Assets 图片链接工具](docs/web-assets.md)
 - [Web Image Search 图片搜索](docs/web-image-search.md)
+- [网络梗回答评测](docs/meme-evaluation.md)
+- [评测器使用说明](eval/README.md)
 - [多 Backend 自适应搜索设计](docs/adaptive-multi-search-backends.md)
 - [Tool Experience Memory 插件设计](docs/tool-experience-memory-plugin.md)
 - [终端聊天说明](src/app/README.md)

@@ -35,7 +35,7 @@ export function searchHitToSource(
   hit: SearchHit,
   retrievedAt: string,
 ): SourceDocument {
-  const text = hit.content || hit.summary || hit.snippet || hit.title;
+  const text = hit.summary || hit.snippet || hit.title;
   return createSourceDocument({
     providerId: hit.providerId,
     url: hit.url,
