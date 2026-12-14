@@ -200,6 +200,7 @@ function normalizedUrl(url: string): string {
 export function createWebSearchTool(
   options: WebSearchToolOptions,
 ): AgentTool {
+  const schemaMaxLimit = options.maxLimit ?? 50;
   return {
     name: "web-search",
     description:
@@ -210,7 +211,8 @@ export function createWebSearchTool(
       properties: {
         query: {
           type: "string",
-          description: "搜索关键词或问题，最长 128 个字符",
+          description:
+            "搜索关键词或问题，最长 128 个字符；用空格分隔关键词，不要用英文双引号包裹整段查询",
         },
         originalQuestion: {
           type: "string",
@@ -219,7 +221,7 @@ export function createWebSearchTool(
         limit: {
           type: "integer",
           minimum: 1,
-          maximum: 50,
+          maximum: schemaMaxLimit,
         },
         searchType: {
           type: "string",

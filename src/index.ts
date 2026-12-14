@@ -103,8 +103,12 @@ export {
   type LoadLlmCallConfigOptions,
 } from "./core/llm/index.js";
 export {
+  buildCountStrategyPrompt,
+  buildOriginStrategyPrompt,
   buildQuestionStrategyPrompt,
   classifyQuestion,
+  extractCutoffDate,
+  isCountQuestion,
   type QuestionKind,
   type QuestionProfile,
 } from "./core/runtime/index.js";

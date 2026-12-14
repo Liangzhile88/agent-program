@@ -11,6 +11,7 @@ export interface DshLlmConfig {
 export interface DshWebSearchConfig {
   readonly enabled?: boolean;
   readonly provider?: string;
+  readonly fallbackProviders?: readonly string[];
   readonly defaultLimit?: number;
   readonly maxLimit?: number;
 }
@@ -18,6 +19,7 @@ export interface DshWebSearchConfig {
 export interface DshWebFetchConfig {
   readonly enabled?: boolean;
   readonly provider?: string;
+  readonly fallbackProviders?: readonly string[];
   readonly maxChars?: number;
 }
 

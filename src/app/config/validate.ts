@@ -121,6 +121,10 @@ function parseWebSearch(value: unknown): DshWebSearchConfig | undefined {
   const config = object(value, "webSearch");
   const enabled = optionalBoolean(config.enabled, "webSearch.enabled");
   const provider = optionalString(config.provider, "webSearch.provider");
+  const fallbackProviders = optionalStringArray(
+    config.fallbackProviders,
+    "webSearch.fallbackProviders",
+  );
   const defaultLimit = optionalNumber(
     config.defaultLimit,
     "webSearch.defaultLimit",
@@ -129,6 +133,7 @@ function parseWebSearch(value: unknown): DshWebSearchConfig | undefined {
   return {
     ...(enabled === undefined ? {} : { enabled }),
     ...(provider === undefined ? {} : { provider }),
+    ...(fallbackProviders === undefined ? {} : { fallbackProviders }),
     ...(defaultLimit === undefined ? {} : { defaultLimit }),
     ...(maxLimit === undefined ? {} : { maxLimit }),
   };
@@ -142,10 +147,15 @@ function parseWebFetch(value: unknown): DshWebFetchConfig | undefined {
   const config = object(value, "webFetch");
   const enabled = optionalBoolean(config.enabled, "webFetch.enabled");
   const provider = optionalString(config.provider, "webFetch.provider");
+  const fallbackProviders = optionalStringArray(
+    config.fallbackProviders,
+    "webFetch.fallbackProviders",
+  );
   const maxChars = optionalNumber(config.maxChars, "webFetch.maxChars");
   return {
     ...(enabled === undefined ? {} : { enabled }),
     ...(provider === undefined ? {} : { provider }),
+    ...(fallbackProviders === undefined ? {} : { fallbackProviders }),
     ...(maxChars === undefined ? {} : { maxChars }),
   };
 }

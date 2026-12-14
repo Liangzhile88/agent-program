@@ -15,9 +15,11 @@ export interface AppConfigFile {
   readonly allowedDomains?: readonly string[];
   readonly blockedDomains?: readonly string[];
   readonly webSearchProvider?: string;
+  readonly webSearchFallbackProviders?: readonly string[];
   readonly webSearchDefaultLimit?: number;
   readonly webSearchMaxLimit?: number;
   readonly webFetchProvider?: string;
+  readonly webFetchFallbackProviders?: readonly string[];
   readonly webFetchMaxChars?: number;
   readonly maxSources?: number;
   readonly maxCandidateUrls?: number;

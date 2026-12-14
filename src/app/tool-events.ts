@@ -107,6 +107,7 @@ function providerTag(theme: AppTheme, providerId: string): string {
     deepseek: "DEEPSEEK",
     serper: "SERPER",
     tavily: "TAVILY",
+    firecrawl: "FIRECRAWL",
     auto: "AUTO ROUTER",
   };
 

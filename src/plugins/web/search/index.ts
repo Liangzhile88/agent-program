@@ -1,8 +1,11 @@
 export { SearchProviderRegistry } from "./registry.js";
 export {
   createAdaptiveSearchProvider,
+  createOrderedSearchProvider,
   type AdaptiveSearchProvider,
   type AdaptiveSearchProviderOptions,
+  type OrderedSearchProvider,
+  type OrderedSearchProviderOptions,
 } from "./routing/index.js";
 export {
   createWebSearchTool,
@@ -56,3 +59,19 @@ export {
   type TavilySearchResponse,
   type TavilySearchResult,
 } from "./providers/tavily/index.js";
+export {
+  createDefaultFirecrawlSearchProvider,
+  createFirecrawlSearchProvider,
+  loadFirecrawlSearchConfig,
+  type FirecrawlSearchClient,
+  type FirecrawlSearchConfig,
+  type FirecrawlSearchConfigOptions,
+  type FirecrawlSearchData,
+  type FirecrawlSearchMetadata,
+  type FirecrawlSearchNewsResult,
+  type FirecrawlSearchProvider,
+  type FirecrawlSearchRequestBody,
+  type FirecrawlSearchResponse,
+  type FirecrawlSearchSource,
+  type FirecrawlSearchWebResult,
+} from "./providers/firecrawl/index.js";

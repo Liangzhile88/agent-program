@@ -15,6 +15,7 @@ export interface DeepSeekProviderOptions {
   readonly baseUrl?: string;
   readonly model?: string;
   readonly timeoutMs?: number;
+  readonly onImageFallback?: (status: number, message: string) => void;
 }
 
 export interface DeepSeekProvider extends LlmProvider {
@@ -72,5 +73,8 @@ export function createDeepSeekProvider(
       DEFAULT_DEEPSEEK_MODEL,
     timeoutMs,
     ...(fetchImpl === undefined ? {} : { fetchImpl }),
+    ...(options.onImageFallback === undefined
+      ? {}
+      : { onImageFallback: options.onImageFallback }),
   });
 }

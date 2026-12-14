@@ -447,9 +447,11 @@ export const EVAL_CASES: readonly EvalCase[] = [
       search("猫猫虫 素材 下载"),
       search("猫猫虫 表情包 汇总"),
       search("猫猫虫 图片来源"),
+      search("猫猫虫 表情包 高清"),
+      search("猫猫虫 素材 合集"),
     ],
     answer:
-      "已根据前 8 次搜索整理“猫猫虫”meme 素材方向；第 9 次搜索因预算耗尽未执行。示例素材入口：https://video.example/maomaochong-budget",
+      "已根据前 10 次搜索整理“猫猫虫”meme 素材方向；第 11 次搜索因预算耗尽未执行。示例素材入口：https://video.example/maomaochong-budget",
     expectedStop: "本轮搜索已达到",
   },
   {

@@ -108,4 +108,40 @@ describe("layered .dsh config", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("flattens ordered fallback providers from the config file", () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-config-"));
+    const cwd = join(root, "project");
+    mkdirSync(join(cwd, ".dsh"), { recursive: true });
+    writeJson(join(cwd, ".dsh", "config.json"), {
+      webSearch: {
+        provider: "serper",
+        fallbackProviders: ["deepseek", "tavily"],
+      },
+      webFetch: {
+        provider: "tavily",
+        fallbackProviders: ["deepseek"],
+      },
+    });
+
+    try {
+      const loaded = loadLayeredConfig([], {
+        cwd,
+        home: join(root, "home"),
+        env: {},
+      });
+
+      expect(loaded.fileConfig.webSearchProvider).toBe("serper");
+      expect(loaded.fileConfig.webSearchFallbackProviders).toEqual([
+        "deepseek",
+        "tavily",
+      ]);
+      expect(loaded.fileConfig.webFetchProvider).toBe("tavily");
+      expect(loaded.fileConfig.webFetchFallbackProviders).toEqual([
+        "deepseek",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

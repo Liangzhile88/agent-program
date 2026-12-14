@@ -10,6 +10,12 @@ import {
 } from "../plugins/providers/index.js";
 import type { ProviderRuntimeConfig } from "./config.js";
 
+export interface ProviderDiagnosticEvent {
+  readonly type: "image-fallback";
+  readonly status: number;
+  readonly message: string;
+}
+
 export interface ActiveProvider {
   readonly id: "deepseek" | "seed";
   readonly label: string;
@@ -20,7 +26,15 @@ export interface ActiveProvider {
 
 export function createActiveProvider(
   config: ProviderRuntimeConfig,
+  onDiagnostic?: (event: ProviderDiagnosticEvent) => void,
 ): ActiveProvider {
+  const onImageFallback = (
+    status: number,
+    message: string,
+  ): void => {
+    onDiagnostic?.({ type: "image-fallback", status, message });
+  };
+
   if (config.provider === "deepseek") {
     const model =
       config.model?.trim() ||
@@ -31,7 +45,10 @@ export function createActiveProvider(
       label: "DeepSeek",
       model,
       attribution: createLlmAttribution("deepseek", model),
-      provider: createDeepSeekProvider({ model }),
+      provider: createDeepSeekProvider({
+        model,
+        ...(onDiagnostic === undefined ? {} : { onImageFallback }),
+      }),
     };
   }
 
@@ -50,6 +67,9 @@ export function createActiveProvider(
     label: "豆包 Seed",
     model,
     attribution: createLlmAttribution("seed", model),
-    provider: createSeedProvider({ model }),
+    provider: createSeedProvider({
+      model,
+      ...(onDiagnostic === undefined ? {} : { onImageFallback }),
+    }),
   };
 }

@@ -45,6 +45,7 @@ describe("DeepSeek web fetch", () => {
       url: "https://example.com/article",
       title: "Example Article",
       content: "# Example Article\n\nArticle body.",
+      publishedAt: null,
     });
   });
 

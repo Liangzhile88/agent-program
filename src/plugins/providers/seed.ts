@@ -14,6 +14,7 @@ export interface SeedProviderOptions {
   readonly baseUrl?: string;
   readonly model?: string;
   readonly timeoutMs?: number;
+  readonly onImageFallback?: (status: number, message: string) => void;
 }
 
 export interface SeedProvider extends LlmProvider {
@@ -73,5 +74,8 @@ export function createSeedProvider(
     model,
     timeoutMs,
     ...(fetchImpl === undefined ? {} : { fetchImpl }),
+    ...(options.onImageFallback === undefined
+      ? {}
+      : { onImageFallback: options.onImageFallback }),
   });
 }

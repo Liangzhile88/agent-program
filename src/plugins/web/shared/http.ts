@@ -21,11 +21,14 @@ export interface PostJsonOptions {
   readonly operation?: "search" | "fetch";
 }
 
-interface ErrorBody {
-  readonly error?: {
-    readonly message?: string;
-    readonly code?: string;
-  };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0
+    ? value
+    : undefined;
 }
 
 function isRetryableStatus(status: number): boolean {
@@ -52,9 +55,27 @@ async function readProviderError(
   let code: string | undefined;
 
   try {
-    const parsed = JSON.parse(text) as ErrorBody;
-    message = parsed.error?.message ?? message;
-    code = parsed.error?.code;
+    const parsed: unknown = JSON.parse(text);
+
+    if (isRecord(parsed)) {
+      const nested = isRecord(parsed.error) ? parsed.error : undefined;
+      const nestedMessage = stringValue(nested?.message);
+      const nestedCode = stringValue(nested?.code);
+      const topLevelMessage = stringValue(parsed.message);
+      const topLevelDetail = stringValue(parsed.detail);
+      const topLevelError = stringValue(parsed.error);
+      const topLevelCode = stringValue(parsed.code);
+
+      message =
+        nestedMessage ??
+        topLevelMessage ??
+        topLevelDetail ??
+        topLevelError ??
+        message;
+      code = nestedCode ?? topLevelCode;
+    } else if (text.length > 0) {
+      message = `HTTP ${response.status}: ${text.slice(0, 300)}`;
+    }
   } catch {
     if (text.length > 0) {
       message = `HTTP ${response.status}: ${text.slice(0, 300)}`;

@@ -74,6 +74,86 @@ describe("AgentChatSession", () => {
     );
   });
 
+  it("passes attachment OCR text back to the model", async () => {
+    let calls = 0;
+    const provider: LlmProvider = {
+      complete: async (request) => {
+        calls += 1;
+        if (calls === 1) {
+          expect(request.messages[0]?.content).toContain("web-assets");
+          expect(request.messages[0]?.content).toContain("ocrText");
+          return {
+            model: "deepseek-flash",
+            content: "",
+            finishReason: "tool_calls",
+            toolCalls: [
+              {
+                id: "call-assets",
+                name: "web-assets",
+                arguments: {
+                  url: "https://example.com/assets/0?ticket=abc",
+                },
+              },
+            ],
+          };
+        }
+
+        const toolMessage = request.messages.find(
+          (message) => message.role === "tool",
+        );
+        expect(toolMessage?.content).toContain(
+          "OSIRIS-REx 样本返回舱",
+        );
+        return {
+          model: "deepseek-flash",
+          content: "样本返回舱于 2023 年 9 月 24 日着陆。",
+          finishReason: "stop",
+        };
+      },
+    };
+    const session = new AgentChatSession({
+      provider,
+      providerLabel: "DeepSeek",
+      model: "deepseek-flash",
+      systemPrompt: "测试附件 OCR",
+      tools: [
+        {
+          name: "web-assets",
+          description: "验证图片并识别文字",
+          category: "retrieval",
+          inputSchema: {
+            type: "object",
+            properties: { url: { type: "string" } },
+            required: ["url"],
+          },
+          execute: async () => ({
+            ok: true,
+            sourceUrl: "https://example.com/assets/0?ticket=abc",
+            images: [
+              {
+                url: "https://example.com/assets/0?ticket=abc",
+                sourceUrl: "https://example.com/assets/0?ticket=abc",
+                alt: "",
+                contentType: "image/png",
+                bytes: 123,
+                validation: "http",
+                ocrText: "OSIRIS-REx 样本返回舱",
+              },
+            ],
+            skipped: 0,
+          }),
+        },
+      ],
+    });
+
+    const output = await session.send(
+      "请根据附件回答：![附件 1](https://example.com/assets/0?ticket=abc)",
+    );
+
+    expect(output).toContain("2023");
+    expect(calls).toBe(2);
+  });
+
   it("keeps the turn history when the tool budget stops the loop", async () => {
     let calls = 0;
     const provider: LlmProvider = {
@@ -212,7 +292,7 @@ describe("AgentChatSession", () => {
         const payload = JSON.parse(toolMessage?.content ?? "{}") as {
           results?: unknown[];
         };
-        expect(payload.results).toHaveLength(5);
+        expect(payload.results).toHaveLength(8);
         expect(toolMessage?.content).not.toContain("FULL_PAGE_MARKER");
         return {
           model: "deepseek-flash",

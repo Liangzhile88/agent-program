@@ -15,9 +15,11 @@ export interface AppConfig {
   readonly webSearch: boolean;
   readonly webFetch: boolean;
   readonly webSearchProvider: string;
+  readonly webSearchFallbackProviders: readonly string[];
   readonly webSearchDefaultLimit: number;
   readonly webSearchMaxLimit: number;
   readonly webFetchProvider: string;
+  readonly webFetchFallbackProviders: readonly string[];
   readonly webFetchMaxChars: number;
   readonly allowedDomains: readonly string[];
   readonly blockedDomains: readonly string[];
@@ -142,6 +144,65 @@ function parseDomainList(value: string | undefined): string[] {
     .filter((domain) => domain.length > 0);
 }
 
+const SEARCH_BACKENDS = [
+  "deepseek",
+  "serper",
+  "tavily",
+  "firecrawl",
+] as const;
+const SEARCH_PROVIDER_NAMES = [...SEARCH_BACKENDS, "auto"] as const;
+const FETCH_BACKENDS = ["deepseek", "tavily", "firecrawl"] as const;
+const FETCH_PROVIDER_NAMES = [...FETCH_BACKENDS, "auto"] as const;
+
+function parseConfiguredProvider(
+  value: string,
+  field: string,
+  allowed: readonly string[],
+): string {
+  const normalized = value.trim().toLowerCase();
+
+  if (!allowed.includes(normalized)) {
+    throw new Error(
+      `${field} 必须是 ${allowed.join("、")} 之一。`,
+    );
+  }
+
+  return normalized;
+}
+
+function parseFallbackProviders(
+  values: readonly string[] | undefined,
+  field: string,
+  allowed: readonly string[],
+  primary: string,
+): string[] {
+  if (values === undefined) {
+    return [];
+  }
+
+  if (primary === "auto" && values.length > 0) {
+    throw new Error(
+      `${field} 不能在 provider 为 auto 时配置。`,
+    );
+  }
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const value of values) {
+    const name = parseConfiguredProvider(value, field, allowed);
+
+    if (name === primary || seen.has(name)) {
+      continue;
+    }
+
+    seen.add(name);
+    result.push(name);
+  }
+
+  return result;
+}
+
 export function parseAppConfig(
   argv: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
@@ -170,10 +231,28 @@ export function parseAppConfig(
     );
   let webFetch =
     fileConfig.webFetch ?? parseBoolean(env.WEB_FETCH_ENABLED);
-  const webSearchProvider =
-    fileConfig.webSearchProvider?.trim() || "deepseek";
-  const webFetchProvider =
-    fileConfig.webFetchProvider?.trim() || "deepseek";
+  const webSearchProvider = parseConfiguredProvider(
+    fileConfig.webSearchProvider?.trim() || "deepseek",
+    "webSearch.provider",
+    SEARCH_PROVIDER_NAMES,
+  );
+  const webSearchFallbackProviders = parseFallbackProviders(
+    fileConfig.webSearchFallbackProviders,
+    "webSearch.fallbackProviders",
+    SEARCH_BACKENDS,
+    webSearchProvider,
+  );
+  const webFetchProvider = parseConfiguredProvider(
+    fileConfig.webFetchProvider?.trim() || "deepseek",
+    "webFetch.provider",
+    FETCH_PROVIDER_NAMES,
+  );
+  const webFetchFallbackProviders = parseFallbackProviders(
+    fileConfig.webFetchFallbackProviders,
+    "webFetch.fallbackProviders",
+    FETCH_BACKENDS,
+    webFetchProvider,
+  );
   const webSearchDefaultLimit = validateMaxOutputTokens(
     fileConfig.webSearchDefaultLimit ?? 5,
   );
@@ -338,9 +417,11 @@ export function parseAppConfig(
     webSearch,
     webFetch,
     webSearchProvider,
+    webSearchFallbackProviders,
     webSearchDefaultLimit,
     webSearchMaxLimit,
     webFetchProvider,
+    webFetchFallbackProviders,
     webFetchMaxChars,
     allowedDomains:
       fileConfig.allowedDomains ??

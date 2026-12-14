@@ -164,6 +164,12 @@ function flattenConfig(document: DshConfigDocument): AppConfigFile {
     ...(document.webSearch?.provider === undefined
       ? {}
       : { webSearchProvider: document.webSearch.provider }),
+    ...(document.webSearch?.fallbackProviders === undefined
+      ? {}
+      : {
+          webSearchFallbackProviders:
+            document.webSearch.fallbackProviders,
+        }),
     ...(document.webSearch?.defaultLimit === undefined
       ? {}
       : { webSearchDefaultLimit: document.webSearch.defaultLimit }),
@@ -176,6 +182,12 @@ function flattenConfig(document: DshConfigDocument): AppConfigFile {
     ...(document.webFetch?.provider === undefined
       ? {}
       : { webFetchProvider: document.webFetch.provider }),
+    ...(document.webFetch?.fallbackProviders === undefined
+      ? {}
+      : {
+          webFetchFallbackProviders:
+            document.webFetch.fallbackProviders,
+        }),
     ...(document.webFetch?.maxChars === undefined
       ? {}
       : { webFetchMaxChars: document.webFetch.maxChars }),

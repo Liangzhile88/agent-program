@@ -5,6 +5,7 @@ import {
   createAdaptiveFetchProvider,
   createWebFetchTool,
   FetchProviderRegistry,
+  WebFetchProviderError,
   type FetchProvider,
   type WebFetchToolResult,
 } from "../../../src/plugins/web/index.js";
@@ -64,5 +65,40 @@ describe("adaptive fetch", () => {
       return;
     }
     expect(result.attempts[0]?.providerId).toBe("failing");
+  });
+
+  it("preserves provider failure metadata", async () => {
+    const unavailable: FetchProvider = {
+      ...failing,
+      fetch: async () => {
+        throw new WebFetchProviderError("failing", "unavailable", {
+          status: 503,
+          code: "unavailable",
+          retryable: true,
+        });
+      },
+    };
+    const provider = createAdaptiveFetchProvider({
+      providers: [unavailable],
+    });
+    const tool = createWebFetchTool({
+      registry: new FetchProviderRegistry([provider]),
+      scope: createResearchScope(),
+      maxRetries: 0,
+    });
+    const result = (await tool.execute({
+      url: "https://example.com/page",
+    })) as WebFetchToolResult;
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.attempts[0]).toMatchObject({
+      providerId: "failing",
+      status: 503,
+      code: "unavailable",
+      retryable: true,
+    });
   });
 });

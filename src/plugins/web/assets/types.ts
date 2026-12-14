@@ -5,12 +5,14 @@ export interface ImageAsset {
   readonly contentType: string;
   readonly bytes: number | null;
   readonly validation: "http" | "github-tree";
+  readonly ocrText?: string;
 }
 
 export interface WebAssetsSuccess {
   readonly ok: true;
   readonly sourceUrl: string;
   readonly images: readonly ImageAsset[];
+  readonly text?: string;
   readonly skipped: number;
 }
 

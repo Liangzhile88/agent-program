@@ -5,9 +5,13 @@ import {
   createAdaptiveFetchProvider,
   createDefaultDeepSeekFetchProvider,
   createDefaultDeepSeekSearchProvider,
+  createDefaultFirecrawlFetchProvider,
+  createDefaultFirecrawlSearchProvider,
   createDefaultSerperSearchProvider,
   createDefaultTavilyFetchProvider,
   createDefaultTavilySearchProvider,
+  createOrderedFetchProvider,
+  createOrderedSearchProvider,
   createSerperImageProvider,
   createTavilyImageProvider,
   createWebAssetsTool,
@@ -15,12 +19,82 @@ import {
   createWebFetchTool,
   createWebSearchTool,
   FetchProviderRegistry,
+  ocrImageBytes,
   SearchProviderRegistry,
   type FetchProvider,
   type ImageSearchProvider,
   type SearchProvider,
 } from "../plugins/web/index.js";
 import type { AppConfig } from "./config.js";
+
+function hasEnvValue(name: string): boolean {
+  return Boolean(process.env[name]?.trim());
+}
+
+function hasSearchProviderKey(name: string): boolean {
+  switch (name) {
+    case "deepseek":
+      return (
+        hasEnvValue("DEEPSEEK_SEARCH_API_KEY") ||
+        hasEnvValue("DEEPSEEK_API_KEY") ||
+        hasEnvValue("LLM_API_KEY")
+      );
+    case "serper":
+      return hasEnvValue("SERPER_API_KEY");
+    case "tavily":
+      return hasEnvValue("TAVILY_API_KEY");
+    case "firecrawl":
+      return hasEnvValue("FIRECRAWL_API_KEY");
+    default:
+      return false;
+  }
+}
+
+function hasFetchProviderKey(name: string): boolean {
+  switch (name) {
+    case "deepseek":
+      return (
+        hasEnvValue("DEEPSEEK_FETCH_API_KEY") ||
+        hasEnvValue("DEEPSEEK_SEARCH_API_KEY") ||
+        hasEnvValue("DEEPSEEK_API_KEY") ||
+        hasEnvValue("LLM_API_KEY")
+      );
+    case "tavily":
+      return hasEnvValue("TAVILY_API_KEY");
+    case "firecrawl":
+      return hasEnvValue("FIRECRAWL_API_KEY");
+    default:
+      return false;
+  }
+}
+
+function createSearchProvider(name: string): SearchProvider {
+  switch (name) {
+    case "deepseek":
+      return createDefaultDeepSeekSearchProvider();
+    case "serper":
+      return createDefaultSerperSearchProvider();
+    case "tavily":
+      return createDefaultTavilySearchProvider();
+    case "firecrawl":
+      return createDefaultFirecrawlSearchProvider();
+    default:
+      throw new Error(`未知的 web-search Provider：${name}`);
+  }
+}
+
+function createFetchProvider(name: string): FetchProvider {
+  switch (name) {
+    case "deepseek":
+      return createDefaultDeepSeekFetchProvider();
+    case "tavily":
+      return createDefaultTavilyFetchProvider();
+    case "firecrawl":
+      return createDefaultFirecrawlFetchProvider();
+    default:
+      throw new Error(`未知的 web-fetch Provider：${name}`);
+  }
+}
 
 export function createConfiguredTools(config: AppConfig): AgentTool[] {
   if (!config.webSearch && !config.webFetch) {
@@ -34,48 +108,42 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
   const tools: AgentTool[] = [];
 
   if (config.webSearch) {
-    const available: SearchProvider[] = [];
     const providerName = config.webSearchProvider;
+    let searchProvider: SearchProvider;
 
-    if (
-      providerName === "deepseek" ||
-      (providerName === "auto" &&
-        Boolean(
-          process.env.DEEPSEEK_SEARCH_API_KEY ||
-            process.env.DEEPSEEK_API_KEY ||
-            process.env.LLM_API_KEY,
-        ))
-    ) {
-      available.push(createDefaultDeepSeekSearchProvider());
-    }
+    if (providerName === "auto") {
+      const available: SearchProvider[] = [];
 
-    if (
-      providerName === "serper" ||
-      (providerName === "auto" && Boolean(process.env.SERPER_API_KEY))
-    ) {
-      available.push(createDefaultSerperSearchProvider());
-    }
+      if (hasSearchProviderKey("deepseek")) {
+        available.push(createSearchProvider("deepseek"));
+      }
+      if (hasSearchProviderKey("serper")) {
+        available.push(createSearchProvider("serper"));
+      }
+      if (hasSearchProviderKey("tavily")) {
+        available.push(createSearchProvider("tavily"));
+      }
+      if (available.length === 0) {
+        throw new Error(
+          `没有可用的 web-search Provider：${providerName}`,
+        );
+      }
 
-    if (
-      providerName === "tavily" ||
-      (providerName === "auto" && Boolean(process.env.TAVILY_API_KEY))
-    ) {
-      available.push(createDefaultTavilySearchProvider());
-    }
+      searchProvider = createAdaptiveSearchProvider({
+        providers: available,
+      });
+    } else {
+      const primary = createSearchProvider(providerName);
+      const fallbacks = config.webSearchFallbackProviders
+        .filter((name) => hasSearchProviderKey(name))
+        .map((name) => createSearchProvider(name));
 
-    if (available.length === 0) {
-      throw new Error(
-        `没有可用的 web-search Provider：${providerName}`,
-      );
-    }
-
-    const searchProvider =
-      providerName === "auto"
-        ? createAdaptiveSearchProvider({ providers: available })
-        : available[0];
-
-    if (searchProvider === undefined) {
-      throw new Error("web-search Provider 初始化失败。");
+      searchProvider =
+        fallbacks.length === 0
+          ? primary
+          : createOrderedSearchProvider({
+              providers: [primary, ...fallbacks],
+            });
     }
 
     const registry = new SearchProviderRegistry([
@@ -103,40 +171,39 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
   }
 
   if (config.webFetch) {
-    const available: FetchProvider[] = [];
     const providerName = config.webFetchProvider;
+    let fetchProvider: FetchProvider;
 
-    if (
-      providerName === "deepseek" ||
-      (providerName === "auto" &&
-        Boolean(
-          process.env.DEEPSEEK_FETCH_API_KEY ||
-            process.env.DEEPSEEK_SEARCH_API_KEY ||
-            process.env.DEEPSEEK_API_KEY ||
-            process.env.LLM_API_KEY,
-        ))
-    ) {
-      available.push(createDefaultDeepSeekFetchProvider());
-    }
+    if (providerName === "auto") {
+      const available: FetchProvider[] = [];
 
-    if (
-      providerName === "tavily" ||
-      (providerName === "auto" && Boolean(process.env.TAVILY_API_KEY))
-    ) {
-      available.push(createDefaultTavilyFetchProvider());
-    }
+      if (hasFetchProviderKey("deepseek")) {
+        available.push(createFetchProvider("deepseek"));
+      }
+      if (hasFetchProviderKey("tavily")) {
+        available.push(createFetchProvider("tavily"));
+      }
+      if (available.length === 0) {
+        throw new Error(
+          `没有可用的 web-fetch Provider：${providerName}`,
+        );
+      }
 
-    if (available.length === 0) {
-      throw new Error(`没有可用的 web-fetch Provider：${providerName}`);
-    }
+      fetchProvider = createAdaptiveFetchProvider({
+        providers: available,
+      });
+    } else {
+      const primary = createFetchProvider(providerName);
+      const fallbacks = config.webFetchFallbackProviders
+        .filter((name) => hasFetchProviderKey(name))
+        .map((name) => createFetchProvider(name));
 
-    const fetchProvider =
-      providerName === "auto"
-        ? createAdaptiveFetchProvider({ providers: available })
-        : available[0];
-
-    if (fetchProvider === undefined) {
-      throw new Error("web-fetch Provider 初始化失败。");
+      fetchProvider =
+        fallbacks.length === 0
+          ? primary
+          : createOrderedFetchProvider({
+              providers: [primary, ...fallbacks],
+            });
     }
 
     const registry = new FetchProviderRegistry([fetchProvider]);
@@ -153,6 +220,7 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
     tools.push(
       createWebAssetsTool({
         scope,
+        recognizeImageText: ocrImageBytes,
       }),
     );
   }

@@ -26,11 +26,24 @@ export interface ChatCompletionsProviderConfig<Id extends string> {
   readonly model?: string;
   readonly timeoutMs: number;
   readonly fetchImpl?: FetchLike;
+  readonly onImageFallback?: (status: number, message: string) => void;
 }
+
+type ChatContentPart =
+  | {
+      readonly type: "text";
+      readonly text: string;
+    }
+  | {
+      readonly type: "image_url";
+      readonly image_url: {
+        readonly url: string;
+      };
+    };
 
 interface ChatRequestMessage {
   readonly role: LlmMessage["role"];
-  readonly content: string;
+  readonly content: string | readonly ChatContentPart[];
   readonly name?: string;
   readonly tool_call_id?: string;
   readonly tool_calls?: readonly {
@@ -122,10 +135,23 @@ function toChatMessage(message: LlmMessage): ChatRequestMessage {
       arguments: JSON.stringify(call.arguments),
     },
   }));
+  const images = message.images ?? [];
+  const content: string | readonly ChatContentPart[] =
+    images.length === 0
+      ? message.content
+      : [
+          ...(message.content.length === 0
+            ? []
+            : [{ type: "text" as const, text: message.content }]),
+          ...images.map((url) => ({
+            type: "image_url" as const,
+            image_url: { url },
+          })),
+        ];
 
   return {
     role: message.role,
-    content: message.content,
+    content,
     ...(message.name === undefined ? {} : { name: message.name }),
     ...(message.toolCallId === undefined
       ? {}
@@ -218,6 +244,36 @@ async function readErrorMessage(response: Response): Promise<string> {
   }
 }
 
+function stripImages(request: LlmRequest): LlmRequest | null {
+  let changed = false;
+  const messages = request.messages.map((message) => {
+    if (message.images === undefined || message.images.length === 0) {
+      return message;
+    }
+    changed = true;
+    return {
+      role: message.role,
+      content: message.content,
+      ...(message.name === undefined ? {} : { name: message.name }),
+      ...(message.toolCallId === undefined
+        ? {}
+        : { toolCallId: message.toolCallId }),
+      ...(message.toolCalls === undefined
+        ? {}
+        : { toolCalls: message.toolCalls }),
+    };
+  });
+
+  return changed ? { ...request, messages } : null;
+}
+
+function rejectsImages(status: number, message: string): boolean {
+  return (
+    (status === 400 || status === 415 || status === 422) &&
+    /image|vision|multimodal|unsupported|content.?type/iu.test(message)
+  );
+}
+
 function buildBody(
   request: LlmRequest,
   model: string,
@@ -308,16 +364,14 @@ export function createChatCompletionsProvider<const Id extends string>(
     ? config.baseUrl
     : `${config.baseUrl}/chat/completions`;
 
-  const send = async (
+  const post = async (
     request: LlmRequest,
     model: string,
     stream: boolean,
     signal?: AbortSignal,
   ): Promise<Response> => {
-    let response: Response;
-
     try {
-      response = await fetchImpl(endpoint, {
+      return await fetchImpl(endpoint, {
         method: "POST",
         headers: {
           Accept: stream ? "text/event-stream" : "application/json",
@@ -337,8 +391,24 @@ export function createChatCompletionsProvider<const Id extends string>(
         stage: "request",
       });
     }
+  };
 
-    if (!response.ok) {
+  const send = async (
+    request: LlmRequest,
+    model: string,
+    stream: boolean,
+    signal?: AbortSignal,
+  ): Promise<Response> => {
+    let response = await post(request, model, stream, signal);
+    if (response.ok) return response;
+
+    const message = await readErrorMessage(response);
+    const fallback = stripImages(request);
+
+    if (fallback !== null && rejectsImages(response.status, message)) {
+      config.onImageFallback?.(response.status, message);
+      response = await post(fallback, model, stream, signal);
+      if (response.ok) return response;
       throw new LlmProviderError(
         `${config.label} 接口返回错误：${await readErrorMessage(response)}`,
         {
@@ -348,7 +418,13 @@ export function createChatCompletionsProvider<const Id extends string>(
       );
     }
 
-    return response;
+    throw new LlmProviderError(
+      `${config.label} 接口返回错误：${message}`,
+      {
+        status: response.status,
+        retryable: isRetryableStatus(response.status),
+      },
+    );
   };
 
   return {

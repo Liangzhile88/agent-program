@@ -76,8 +76,8 @@ interface EvalReport {
 const EXPECTED_SEARCH_CALLS: Readonly<Record<QuestionKind, number>> = {
   direct: 8,
   fresh: 8,
-  meme: 8,
-  research: 8,
+  meme: 10,
+  research: 10,
   resource: 8,
 };
 

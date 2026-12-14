@@ -7,6 +7,7 @@ export interface FetchedPage {
   readonly url: string;
   readonly title: string;
   readonly content: string;
+  readonly publishedAt?: string | null;
 }
 
 export interface FetchCapabilities {

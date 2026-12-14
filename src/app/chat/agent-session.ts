@@ -9,8 +9,12 @@ import type {
 import type { AgentDefinition } from "../../core/agent/types.js";
 import type { AgentTool } from "../../core/tools/index.js";
 import {
+  buildAttachmentStrategyPrompt,
+  buildCountStrategyPrompt,
+  buildOriginStrategyPrompt,
   buildQuestionStrategyPrompt,
   classifyQuestion,
+  isCountQuestion,
 } from "../../core/runtime/index.js";
 import type {
   LlmMessage,
@@ -116,16 +120,21 @@ export class AgentChatSession {
     options: {
       readonly signal?: AbortSignal;
       readonly onEvent?: (event: AgentLoopEvent) => void;
+      readonly images?: readonly string[];
     } = {},
   ): Promise<string> {
     const questionProfile = classifyQuestion(input);
-    const budget = researchBudgetFor(questionProfile.kind);
+    const budget = researchBudgetFor(questionProfile.kind, {
+      countQuestion: isCountQuestion(input),
+    });
     const toolGuard = createResearchGuard(input, {
+      initialSearchCalls: budget.initialSearchCalls,
       maxSearchCalls: this.#maxSearchCalls ?? budget.maxSearchCalls,
+      progressSearchBonus: budget.progressSearchBonus,
       maxBlockedCalls: this.#maxBlockedCalls ?? budget.maxBlockedCalls,
-      ...(this.#maxCandidateUrls === undefined
-        ? {}
-        : { maxCandidateUrls: this.#maxCandidateUrls }),
+      maxConsecutiveNoProgress: budget.maxConsecutiveNoProgress,
+      maxCandidateUrls:
+        this.#maxCandidateUrls ?? budget.maxCandidateUrls,
     });
     const agent: AgentDefinition = {
       id: "dsh",
@@ -133,7 +142,15 @@ export class AgentChatSession {
       systemPrompt: [
         this.#systemPrompt,
         buildQuestionStrategyPrompt(questionProfile),
-      ].join("\n\n"),
+        questionProfile.kind === "research" ||
+        questionProfile.kind === "meme"
+          ? buildOriginStrategyPrompt(input)
+          : "",
+        buildCountStrategyPrompt(input),
+        buildAttachmentStrategyPrompt(input),
+      ]
+        .filter((part) => part.length > 0)
+        .join("\n\n"),
       tools: this.#tools,
     };
     let result: AgentLoopResult;
@@ -143,6 +160,9 @@ export class AgentChatSession {
         agent,
         provider: this.#provider,
         input,
+        ...(options.images === undefined || options.images.length === 0
+          ? {}
+          : { inputImages: options.images }),
         history: this.#messages,
         ...(this.#maxSteps === undefined ? {} : { maxSteps: this.#maxSteps }),
         ...(this.#maxToolCalls === undefined

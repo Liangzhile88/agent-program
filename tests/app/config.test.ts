@@ -150,4 +150,50 @@ describe("parseAppConfig", () => {
       }),
     ).toThrow("必须小于 maxTokens");
   });
+
+  it("parses ordered fallback providers", () => {
+    const config = parseAppConfig([], {}, false, {
+      webSearchProvider: "serper",
+      webSearchFallbackProviders: [
+        "deepseek",
+        "DEEPSEEK",
+        "tavily",
+      ],
+      webFetchProvider: "tavily",
+      webFetchFallbackProviders: ["deepseek", "tavily"],
+    });
+
+    expect(config.webSearchFallbackProviders).toEqual([
+      "deepseek",
+      "tavily",
+    ]);
+    expect(config.webFetchFallbackProviders).toEqual(["deepseek"]);
+  });
+
+  it("accepts firecrawl as a fetch fallback", () => {
+    const config = parseAppConfig([], {}, false, {
+      webFetchProvider: "tavily",
+      webFetchFallbackProviders: ["firecrawl"],
+    });
+
+    expect(config.webFetchFallbackProviders).toEqual(["firecrawl"]);
+  });
+
+  it("rejects unknown fallback providers", () => {
+    expect(() =>
+      parseAppConfig([], {}, false, {
+        webSearchProvider: "serper",
+        webSearchFallbackProviders: ["unknown"],
+      }),
+    ).toThrow("webSearch.fallbackProviders");
+  });
+
+  it("rejects fallback providers when the primary is auto", () => {
+    expect(() =>
+      parseAppConfig([], {}, false, {
+        webSearchProvider: "auto",
+        webSearchFallbackProviders: ["deepseek"],
+      }),
+    ).toThrow("不能在 provider 为 auto 时配置");
+  });
 });

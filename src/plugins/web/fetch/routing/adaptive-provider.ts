@@ -1,4 +1,7 @@
-import { WebFetchInputError } from "../../shared/errors.js";
+import {
+  WebFetchInputError,
+  WebProviderError,
+} from "../../shared/errors.js";
 import type {
   FetchCapabilities,
   FetchProvider,
@@ -9,6 +12,9 @@ import type {
 export interface FetchAttemptFailure {
   readonly providerId: string;
   readonly error: string;
+  readonly status?: number | null;
+  readonly code?: string | null;
+  readonly retryable?: boolean;
 }
 
 export class FetchAllProvidersFailedError extends Error {
@@ -77,6 +83,13 @@ export function createAdaptiveFetchProvider(
           attempts.push({
             providerId: provider.id,
             error: error instanceof Error ? error.message : String(error),
+            ...(error instanceof WebProviderError
+              ? {
+                  status: error.status,
+                  code: error.code,
+                  retryable: error.retryable,
+                }
+              : {}),
           });
         }
       }

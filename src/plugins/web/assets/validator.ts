@@ -1,4 +1,13 @@
 import type { ImageAsset } from "./types.js";
+import { detectImageExtension } from "./ocr.js";
+
+const EXTENSION_CONTENT_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+};
 
 type FetchLike = (
   input: string,
@@ -45,7 +54,7 @@ export async function validateImageUrl(
         method: "GET",
         headers: {
           Accept: "image/*",
-          Range: "bytes=0-0",
+          Range: "bytes=0-11",
         },
         redirect: "follow",
         signal,
@@ -59,9 +68,17 @@ export async function validateImageUrl(
     return null;
   }
 
-  const contentType =
+  let contentType =
     response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ??
     "";
+  if (!contentType.startsWith("image/") && response.body !== null) {
+    const body = new Uint8Array(await response.arrayBuffer());
+    const extension = detectImageExtension(body);
+    if (extension === null) {
+      return null;
+    }
+    contentType = EXTENSION_CONTENT_TYPES[extension] ?? `image/${extension}`;
+  }
   if (!contentType.startsWith("image/")) {
     return null;
   }

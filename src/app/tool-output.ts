@@ -1,8 +1,8 @@
 import type { LlmToolCall } from "../core/llm/types.js";
 
-const MODEL_SEARCH_RESULTS = 5;
+const MODEL_SEARCH_RESULTS = 8;
 const MODEL_SEARCH_SNIPPET_CHARS = 320;
-const MODEL_FETCH_CONTENT_CHARS = 6_000;
+const MODEL_FETCH_CONTENT_CHARS = 12_000;
 const MODEL_IMAGE_RESULTS = 5;
 const MODEL_FALLBACK_CHARS = 12_000;
 
@@ -89,20 +89,42 @@ function compactWebFetch(output: Record<string, unknown>): unknown | null {
     return null;
   }
   const source = isRecord(output.source) ? output.source : {};
+  const offset =
+    typeof output.offset === "number" &&
+    Number.isInteger(output.offset) &&
+    output.offset >= 0
+      ? output.offset
+      : 0;
+  const contentCharacters = [...output.content];
+  const visibleCharacters = contentCharacters.slice(
+    0,
+    MODEL_FETCH_CONTENT_CHARS,
+  );
+  const content = visibleCharacters.join("");
+  const totalCharacters =
+    typeof output.totalCharacters === "number"
+      ? output.totalCharacters
+      : offset + contentCharacters.length;
+  const nextOffset =
+    offset + visibleCharacters.length < totalCharacters
+      ? offset + visibleCharacters.length
+      : null;
 
   return {
     ok: true,
     providerId: output.providerId,
     url: output.url,
     title: output.title,
-    content: truncateText(output.content, MODEL_FETCH_CONTENT_CHARS),
-    totalCharacters:
-      typeof output.totalCharacters === "number"
-        ? output.totalCharacters
-        : output.content.length,
-    truncated:
-      output.truncated === true ||
-      output.content.length > MODEL_FETCH_CONTENT_CHARS,
+    content,
+    offset,
+    nextOffset,
+    cached: output.cached === true,
+    totalCharacters,
+    truncated: nextOffset !== null,
+    publishedAt:
+      typeof output.publishedAt === "string"
+        ? output.publishedAt
+        : null,
     source: {
       id: stringValue(source.id),
       url: stringValue(source.url) || output.url,
@@ -123,6 +145,12 @@ function compactImageResult(output: Record<string, unknown>): unknown | null {
   return {
     ok: output.ok === true,
     query: stringValue(output.query),
+    ...(typeof output.sourceUrl === "string"
+      ? { sourceUrl: output.sourceUrl }
+      : {}),
+    ...(typeof output.text === "string"
+      ? { text: truncateText(output.text, MODEL_FALLBACK_CHARS) }
+      : {}),
     images: output.images.slice(0, MODEL_IMAGE_RESULTS),
     totalImages: output.images.length,
     omittedImages: Math.max(0, output.images.length - MODEL_IMAGE_RESULTS),

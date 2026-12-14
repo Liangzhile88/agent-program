@@ -12,6 +12,7 @@ interface EvidenceSource {
   readonly snippet: string;
   readonly content: string | null;
   readonly publishedAt: string | null;
+  readonly offset: number | null;
 }
 
 const DEFAULT_MAX_SOURCES = 20;
@@ -93,6 +94,7 @@ function searchSources(
           stringValue(item.publishedAt) ||
           stringValue(source.publishedAt) ||
           null,
+        offset: null,
       },
     ];
   });
@@ -109,6 +111,12 @@ function fetchSource(
   const source = isRecord(payload.source) ? payload.source : {};
   const url = stringValue(payload.url) || stringValue(source.url);
   const content = stringValue(payload.content);
+  const offset =
+    typeof payload.offset === "number" &&
+    Number.isInteger(payload.offset) &&
+    payload.offset >= 0
+      ? payload.offset
+      : null;
 
   if (url.length === 0 || content.length === 0) {
     return null;
@@ -124,6 +132,7 @@ function fetchSource(
       stringValue(payload.publishedAt) ||
       stringValue(source.publishedAt) ||
       null,
+    offset,
   };
 }
 
@@ -131,7 +140,11 @@ function mergeSource(
   sources: Map<string, EvidenceSource>,
   source: EvidenceSource,
 ): void {
-  const key = normalizeUrl(source.url);
+  const baseUrl = normalizeUrl(source.url);
+  const key =
+    source.offset !== null && source.offset > 0
+      ? `${baseUrl}#offset=${source.offset}`
+      : baseUrl;
 
   if (key.length === 0) {
     return;
@@ -149,14 +162,26 @@ function mergeSource(
     url: existing.url,
     title: existing.title || source.title,
     snippet: existing.snippet || source.snippet,
-    content: existing.content ?? source.content,
+    content:
+      existing.content === null
+        ? source.content
+        : source.content === null
+          ? existing.content
+          : source.content.length > existing.content.length
+            ? source.content
+            : existing.content,
     publishedAt: existing.publishedAt ?? source.publishedAt,
+    offset: existing.offset ?? source.offset,
   });
 }
 
 function formatSource(source: EvidenceSource, index: number): string {
+  const offsetLabel =
+    source.offset !== null && source.offset > 0
+      ? `（正文片段，起始字符 ${source.offset}）`
+      : "";
   const lines = [
-    `[来源 ${index + 1}] ${source.title || "(无标题)"}`,
+    `[来源 ${index + 1}] ${source.title || "(无标题)"}${offsetLabel}`,
     `URL: ${source.url}`,
   ];
 

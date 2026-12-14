@@ -24,6 +24,7 @@ describe("inspectWebRuntime", () => {
       true,
       true,
       true,
+      false,
     ]);
     expect(status.tools).toEqual([
       "web-search",

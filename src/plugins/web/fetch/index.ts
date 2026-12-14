@@ -1,10 +1,13 @@
 export { FetchProviderRegistry } from "./registry.js";
 export {
   createAdaptiveFetchProvider,
+  createOrderedFetchProvider,
   FetchAllProvidersFailedError,
   type AdaptiveFetchProvider,
   type AdaptiveFetchProviderOptions,
   type FetchAttemptFailure,
+  type OrderedFetchProvider,
+  type OrderedFetchProviderOptions,
 } from "./routing/index.js";
 export {
   createWebFetchTool,
@@ -44,3 +47,16 @@ export {
   type TavilyFetchConfigOptions,
   type TavilyFetchProvider,
 } from "./providers/tavily/index.js";
+export {
+  createDefaultFirecrawlFetchProvider,
+  createFirecrawlFetchProvider,
+  loadFirecrawlFetchConfig,
+  type FirecrawlFetchClient,
+  type FirecrawlFetchConfig,
+  type FirecrawlFetchConfigOptions,
+  type FirecrawlFetchProvider,
+  type FirecrawlScrapeData,
+  type FirecrawlScrapeMetadata,
+  type FirecrawlScrapeRequestBody,
+  type FirecrawlScrapeResponse,
+} from "./providers/firecrawl/index.js";

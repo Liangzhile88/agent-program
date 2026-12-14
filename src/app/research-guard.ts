@@ -1,7 +1,10 @@
 import type { AgentToolGuard } from "../core/tools/index.js";
+import { createEvidenceCompletion } from "./evidence-completion.js";
 
 export interface ResearchGuardOptions {
+  readonly initialSearchCalls?: number;
   readonly maxSearchCalls?: number;
+  readonly progressSearchBonus?: number;
   readonly maxBlockedCalls?: number;
   readonly maxConsecutiveNoProgress?: number;
   readonly similarityThreshold?: number;
@@ -16,6 +19,14 @@ function normalize(value: string): string {
   return value
     .toLowerCase()
     .replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+
+function searchQuery(call: {
+  readonly arguments: Readonly<Record<string, unknown>>;
+}): string {
+  return typeof call.arguments.query === "string"
+    ? call.arguments.query.trim()
+    : "";
 }
 
 function extractQuotedAnchors(question: string): string[] {
@@ -87,12 +98,67 @@ function searchResultUrls(output: unknown): string[] {
   });
 }
 
+function searchResultText(output: unknown): string[] {
+  if (!isRecord(output) || !Array.isArray(output.results)) {
+    return [];
+  }
+
+  const parts: string[] = [];
+  for (const item of output.results) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    if (typeof item.snippet === "string") {
+      parts.push(item.snippet);
+    }
+    if (typeof item.summary === "string") {
+      parts.push(item.summary);
+    }
+    if (isRecord(item.source) && typeof item.source.title === "string") {
+      parts.push(item.source.title);
+    }
+  }
+  return parts;
+}
+
+function fetchResultText(output: unknown): string[] {
+  if (!isRecord(output)) {
+    return [];
+  }
+
+  const parts: string[] = [];
+  if (typeof output.title === "string") {
+    parts.push(output.title);
+  }
+  if (typeof output.content === "string") {
+    parts.push(output.content.slice(0, 12_000));
+  }
+  if (
+    isRecord(output.source) &&
+    typeof output.source.title === "string"
+  ) {
+    parts.push(output.source.title);
+  }
+  return parts;
+}
+
+function isHanTerm(value: string): boolean {
+  return /^\p{Script=Han}+$/u.test(value);
+}
+
 export function createResearchGuard(
   originalQuestion: string,
   options: ResearchGuardOptions = {},
 ): AgentToolGuard {
   const anchors = extractAnchors(originalQuestion).map(normalize);
   const maxSearchCalls = options.maxSearchCalls ?? 8;
+  const progressSearchBonus = Math.max(0, options.progressSearchBonus ?? 1);
+  const initialSearchCalls = Math.min(
+    Math.max(0, options.initialSearchCalls ?? maxSearchCalls),
+    maxSearchCalls,
+  );
+  let searchAllowance = initialSearchCalls;
+  const evidence = createEvidenceCompletion(originalQuestion);
   const maxBlockedCalls = options.maxBlockedCalls ?? 4;
   const maxConsecutiveNoProgress =
     options.maxConsecutiveNoProgress ?? 2;
@@ -100,9 +166,55 @@ export function createResearchGuard(
   const maxCandidateUrls = options.maxCandidateUrls ?? 80;
   const seenQueries: string[] = [];
   const seenUrls = new Set<string>();
+  const maxDiscoveredText = 200_000;
+  let discoveredText = "";
   let executedSearchCalls = 0;
   let blockedCalls = 0;
   let consecutiveNoProgress = 0;
+
+  const rememberDiscoveredText = (
+    callName: string,
+    output: unknown,
+  ): void => {
+    const parts =
+      callName === "web-search"
+        ? searchResultText(output)
+        : callName === "web-fetch"
+          ? fetchResultText(output)
+          : [];
+    const normalized = parts
+      .map((part) => normalize(part))
+      .filter((part) => part.length > 0);
+    if (normalized.length === 0) {
+      return;
+    }
+
+    discoveredText = `${discoveredText}\n${normalized.join("\n")}`;
+    if (discoveredText.length > maxDiscoveredText) {
+      discoveredText = discoveredText.slice(-maxDiscoveredText);
+    }
+  };
+
+  const followsDiscoveredEntity = (query: string): boolean => {
+    if (discoveredText.length === 0) {
+      return false;
+    }
+
+    const characters = [...normalize(query)];
+    for (let length = 3; length <= 6; length += 1) {
+      for (
+        let index = 0;
+        index + length <= characters.length;
+        index += 1
+      ) {
+        const term = characters.slice(index, index + length).join("");
+        if (isHanTerm(term) && discoveredText.includes(term)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
 
   return {
     beforeCall: (call) => {
@@ -110,24 +222,26 @@ export function createResearchGuard(
         return { allow: true };
       }
 
-      if (executedSearchCalls >= maxSearchCalls) {
+      if (executedSearchCalls >= searchAllowance) {
+        const message =
+          executedSearchCalls >= maxSearchCalls
+            ? `本轮搜索已达到 ${executedSearchCalls} 次，停止继续检索。`
+            : `本轮搜索已达到 ${executedSearchCalls} 次且没有新进展，停止继续检索。`;
         return {
           allow: false,
           stop: true,
           errorType: "search_budget_exhausted",
-          message: `本轮搜索已达到 ${maxSearchCalls} 次，停止继续检索。`,
+          message,
         };
       }
 
-      const query =
-        typeof call.arguments.query === "string"
-          ? call.arguments.query.trim()
-          : "";
+      const query = searchQuery(call);
       const normalizedQuery = normalize(query);
 
       if (
         anchors.length > 0 &&
-        !anchors.some((anchor) => normalizedQuery.includes(anchor))
+        !anchors.some((anchor) => normalizedQuery.includes(anchor)) &&
+        !followsDiscoveredEntity(query)
       ) {
         blockedCalls += 1;
         return {
@@ -155,14 +269,28 @@ export function createResearchGuard(
         };
       }
 
-      seenQueries.push(query);
-      executedSearchCalls += 1;
       return { allow: true };
     },
     afterCall: (call, output) => {
+      if (call.name === "web-fetch") {
+        rememberDiscoveredText(call.name, output);
+        const evidenceDecision = evidence.observe(call.name, output);
+        return evidenceDecision === null
+          ? {}
+          : { stop: true, reason: evidenceDecision.reason };
+      }
+
       if (call.name !== "web-search") {
         return {};
       }
+
+      const query = searchQuery(call);
+      if (query.length > 0) {
+        seenQueries.push(query);
+        executedSearchCalls += 1;
+      }
+
+      rememberDiscoveredText(call.name, output);
 
       const newUrls = searchResultUrls(output).filter(
         (url) => !seenUrls.has(url),
@@ -172,6 +300,15 @@ export function createResearchGuard(
       } else {
         consecutiveNoProgress = 0;
         newUrls.forEach((url) => seenUrls.add(url));
+        searchAllowance = Math.min(
+          maxSearchCalls,
+          searchAllowance + progressSearchBonus,
+        );
+      }
+
+      const evidenceDecision = evidence.observe(call.name, output, query);
+      if (evidenceDecision !== null) {
+        return { stop: true, reason: evidenceDecision.reason };
       }
 
       if (consecutiveNoProgress >= maxConsecutiveNoProgress) {

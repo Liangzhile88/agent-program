@@ -15,6 +15,7 @@ export interface LlmToolCall {
 export interface LlmMessage {
   readonly role: LlmMessageRole;
   readonly content: string;
+  readonly images?: readonly string[];
   readonly name?: string;
   readonly toolCallId?: string;
   readonly toolCalls?: readonly LlmToolCall[];

@@ -1,4 +1,8 @@
-export type SearchEngineId = "deepseek" | "serper" | "tavily";
+export type SearchEngineId =
+  | "deepseek"
+  | "serper"
+  | "tavily"
+  | "firecrawl";
 
 export interface WebRuntimeConfig {
   readonly webSearch: boolean;
@@ -39,6 +43,7 @@ export function inspectWebRuntime(
   ].some(hasValue);
   const serperConfigured = hasValue(env.SERPER_API_KEY);
   const tavilyConfigured = hasValue(env.TAVILY_API_KEY);
+  const firecrawlConfigured = hasValue(env.FIRECRAWL_API_KEY);
   const engines: SearchEngineStatus[] = [
     {
       id: "deepseek",
@@ -57,6 +62,12 @@ export function inspectWebRuntime(
       label: "Tavily",
       configured: tavilyConfigured,
       capabilities: ["SEARCH", "FETCH", "IMAGES"],
+    },
+    {
+      id: "firecrawl",
+      label: "Firecrawl",
+      configured: firecrawlConfigured,
+      capabilities: ["SEARCH", "FETCH"],
     },
   ];
   const imageSearchEnabled =

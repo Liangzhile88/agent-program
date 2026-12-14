@@ -20,5 +20,6 @@ export function mapDeepSeekFetchResponse(
     url,
     title: response.title?.trim() ?? "",
     content,
+    publishedAt: null,
   };
 }

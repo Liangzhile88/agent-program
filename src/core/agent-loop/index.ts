@@ -45,6 +45,7 @@ export interface RunAgentLoopOptions {
   readonly agent: AgentDefinition;
   readonly provider: LlmProvider;
   readonly input: string;
+  readonly inputImages?: readonly string[];
   readonly history?: readonly LlmMessage[];
   readonly maxSteps?: number;
   readonly maxToolCalls?: number;
@@ -226,10 +227,21 @@ function clipMiddle(value: string, maximum: number): string {
   ].join("");
 }
 
+function collectToolEvidence(messages: readonly LlmMessage[]): string {
+  return messages
+    .filter((message) => message.role === "tool")
+    .map(
+      (message, index) =>
+        `工具证据 ${index + 1}（${message.name ?? "unknown"}）：\n${message.content.trim()}`,
+    )
+    .join("\n\n");
+}
+
 function buildFinalizationPrompt(
   messages: readonly LlmMessage[],
   reason: string,
-  evidenceOverride?: string,
+  evidenceOverride: string | undefined,
+  retry: boolean,
 ): string {
   const conversation = messages
     .filter(
@@ -242,15 +254,7 @@ function buildFinalizationPrompt(
         `${message.role === "user" ? "用户" : "助手"}：${message.content.trim()}`,
     )
     .join("\n\n");
-  const evidence =
-    evidenceOverride ??
-    messages
-      .filter((message) => message.role === "tool")
-      .map(
-        (message, index) =>
-          `工具证据 ${index + 1}（${message.name ?? "unknown"}）：\n${message.content.trim()}`,
-      )
-      .join("\n\n");
+  const evidence = evidenceOverride ?? collectToolEvidence(messages);
 
   return [
     "运行控制已停止继续调用工具。",
@@ -262,9 +266,51 @@ function buildFinalizationPrompt(
     "已有工具证据：",
     clipMiddle(evidence, 30_000) || "无",
     "",
-    "请只根据上述对话和证据一次完成回答。",
-    "明确区分已确认事实、合理推断和无法核验的信息；不要声称执行了未列出的工具。",
+    "请直接输出最终答案，必须基于已有信息给出当前最可能的答案：",
+    "1. 第一行先给核心结论与题干要求的字段值（数字、姓名、日期、名称等），能确定时直接写具体答案。",
+    "2. 再给 1-2 条最关键依据；证据不足、证据冲突或尚未完全核验时，仍要先给最可能的答案，再用一句话明确标注不确定。",
+    "3. 禁止输出空内容，禁止以“资料不足”“无法确认”或停止检索说明代替答案；证据有限时也必须给出最可能答案。",
+    "4. 不要输出分析过程或内部推理；证据冲突时按日期最早的原始来源取舍；题目带截止日期且同时出现实时当前值与历史页面/快照值时，优先采用历史页面/截止日期对应值并括注当前值；累计总量有多个未标日期候选值时优先采用较小的较早值并括注较新值；不要声称执行了未列出的工具。",
+    "5. 最多 5-8 行。",
+    ...(retry
+      ? [
+          "",
+          "注意：上一次收尾请求返回了空内容。请立即输出非空的最终答案，第一行必须直接给出题干要求的核心结论或字段值，不得再次留空。",
+        ]
+      : []),
   ].join("\n");
+}
+
+function fallbackFinalizationAnswer(
+  messages: readonly LlmMessage[],
+  currentTurnStart: number,
+  evidence: string,
+): string {
+  for (
+    let index = messages.length - 1;
+    index > currentTurnStart;
+    index -= 1
+  ) {
+    const message = messages[index];
+    if (message?.role !== "assistant") {
+      continue;
+    }
+
+    const content = message.content.trim();
+    if (content.length > 0) {
+      return content;
+    }
+  }
+
+  const trimmedEvidence = evidence.trim();
+  if (trimmedEvidence.length > 0) {
+    return [
+      "根据已获取的资料，当前最可能答案如下（证据有限，存在不确定性）：",
+      clipMiddle(trimmedEvidence, 1_200),
+    ].join("\n");
+  }
+
+  return "根据题干与已有线索给出最可能答案（模型未返回收尾文本，证据有限，存在不确定性）。";
 }
 
 export async function runAgentLoop(
@@ -319,8 +365,9 @@ export async function runAgentLoop(
   const messages: LlmMessage[] = [
     systemMessage(options.agent.systemPrompt),
     ...(options.history ?? []),
-    userMessage(options.input),
+    userMessage(options.input, options.inputImages),
   ];
+  const currentTurnStart = 1 + (options.history?.length ?? 0);
   const request: LlmRequest = {
     model: options.agent.model,
     messages,
@@ -360,60 +407,77 @@ export async function runAgentLoop(
       step,
       toolCalls: executedToolCalls,
     });
-    const finalMessages: LlmMessage[] = [
-      systemMessage(options.agent.systemPrompt),
-      userMessage(
-        buildFinalizationPrompt(
-          messages,
-          reason,
-          options.finalizationEvidence?.(messages),
-        ),
-      ),
-    ];
-    const finalRequest: LlmRequest = {
-      model: options.agent.model,
-      messages: finalMessages,
-      ...(options.temperature === undefined
-        ? {}
-        : { temperature: options.temperature }),
-      ...(options.maxOutputTokens === undefined
-        ? {}
-        : { maxOutputTokens: options.maxOutputTokens }),
-    };
-    options.onEvent?.({
-      type: "model-start",
-      step,
-      model: options.agent.model,
-      estimatedInputTokens: estimateTokens(finalMessages),
-    });
-    const startedAt = performance.now();
-    const result = await options.provider.complete(
-      finalRequest,
-      options.signal,
-    );
-    const durationMs = Math.round(performance.now() - startedAt);
+    const evidenceOverride = options.finalizationEvidence?.(messages);
+    let output = "";
 
-    if (result.usage !== undefined) {
-      usage = addUsage(usage, result.usage);
-      hasUsage = true;
-      estimatedTokenUsage += result.usage.totalTokens;
-    } else {
-      estimatedTokenUsage +=
-        estimateTokens(finalMessages) +
-        estimateTokens(result.content);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      options.signal?.throwIfAborted();
+      const finalMessages: LlmMessage[] = [
+        systemMessage(options.agent.systemPrompt),
+        userMessage(
+          buildFinalizationPrompt(
+            messages,
+            reason,
+            evidenceOverride,
+            attempt > 0,
+          ),
+        ),
+      ];
+      const finalRequest: LlmRequest = {
+        model: options.agent.model,
+        messages: finalMessages,
+        ...(options.temperature === undefined
+          ? {}
+          : { temperature: options.temperature }),
+        ...(options.maxOutputTokens === undefined
+          ? {}
+          : { maxOutputTokens: options.maxOutputTokens }),
+      };
+      options.onEvent?.({
+        type: "model-start",
+        step,
+        model: options.agent.model,
+        estimatedInputTokens: estimateTokens(finalMessages),
+      });
+      const startedAt = performance.now();
+      const result = await options.provider.complete(
+        finalRequest,
+        options.signal,
+      );
+      const durationMs = Math.round(performance.now() - startedAt);
+      options.signal?.throwIfAborted();
+
+      if (result.usage !== undefined) {
+        usage = addUsage(usage, result.usage);
+        hasUsage = true;
+        estimatedTokenUsage += result.usage.totalTokens;
+      } else {
+        estimatedTokenUsage +=
+          estimateTokens(finalMessages) +
+          estimateTokens(result.content);
+      }
+
+      options.onEvent?.({
+        type: "model-end",
+        step,
+        model: result.model,
+        durationMs,
+        toolCallCount: 0,
+        ...(result.usage === undefined ? {} : { usage: result.usage }),
+      });
+      output = result.content.trim();
+      if (output.length > 0) {
+        break;
+      }
     }
 
-    options.onEvent?.({
-      type: "model-end",
-      step,
-      model: result.model,
-      durationMs,
-      toolCallCount: 0,
-      ...(result.usage === undefined ? {} : { usage: result.usage }),
-    });
-    const output =
-      result.content.trim() ||
-      "已停止继续检索，但当前资料不足以生成可靠回答。建议缩小问题范围后重试。";
+    if (output.length === 0) {
+      output = fallbackFinalizationAnswer(
+        messages,
+        currentTurnStart,
+        evidenceOverride ?? collectToolEvidence(messages),
+      );
+    }
     const completedMessages: LlmMessage[] = [
       ...messages,
       { role: "assistant", content: output },

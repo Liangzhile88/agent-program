@@ -1,10 +1,13 @@
 import type {
-  SearchCapabilities,
   SearchHit,
   SearchProvider,
   SearchRequest,
   SearchResponse,
 } from "../types.js";
+import {
+  combinedSearchCapabilities,
+  supportsSearchRequest,
+} from "./support.js";
 
 interface ProviderState {
   quality: number;
@@ -21,60 +24,6 @@ export interface AdaptiveSearchProviderOptions {
 
 export interface AdaptiveSearchProvider extends SearchProvider {
   readonly id: "auto";
-}
-
-function union<T>(values: readonly (readonly T[])[]): T[] {
-  return [...new Set(values.flatMap((value) => [...value]))];
-}
-
-function combinedCapabilities(
-  providers: readonly SearchProvider[],
-): SearchCapabilities {
-  return {
-    searchTypes: union(providers.map((provider) => provider.capabilities.searchTypes)),
-    supportsContent: providers.some((provider) => provider.capabilities.supportsContent),
-    supportsDateFilter: providers.some((provider) => provider.capabilities.supportsDateFilter),
-    supportsSiteFilter: providers.some((provider) => provider.capabilities.supportsSiteFilter),
-    supportsLanguageFilter: providers.some((provider) => provider.capabilities.supportsLanguageFilter),
-    minLimit: Math.min(...providers.map((provider) => provider.capabilities.minLimit)),
-    maxLimit: Math.max(...providers.map((provider) => provider.capabilities.maxLimit)),
-  };
-}
-
-function supportsRequest(
-  provider: SearchProvider,
-  request: SearchRequest,
-): boolean {
-  if (!provider.capabilities.searchTypes.includes(request.searchType)) {
-    return false;
-  }
-  if (!provider.capabilities.supportsContent && request.needContent) {
-    return false;
-  }
-  if (
-    (request.filters?.languages?.length ?? 0) > 0 &&
-    !provider.capabilities.supportsLanguageFilter
-  ) {
-    return false;
-  }
-  if (
-    ((request.filters?.includeDomains?.length ?? 0) > 0 ||
-      (request.filters?.excludeDomains?.length ?? 0) > 0) &&
-    !provider.capabilities.supportsSiteFilter
-  ) {
-    return false;
-  }
-  if (
-    (request.filters?.publishedAfter !== undefined ||
-      request.filters?.publishedBefore !== undefined) &&
-    !provider.capabilities.supportsDateFilter
-  ) {
-    return false;
-  }
-  return (
-    request.limit >= provider.capabilities.minLimit &&
-    request.limit <= provider.capabilities.maxLimit
-  );
 }
 
 function qualityScore(
@@ -125,7 +74,7 @@ export function createAdaptiveSearchProvider(
     throw new Error("auto web-search 至少需要一个可用 Provider。");
   }
 
-  const capabilities = combinedCapabilities(options.providers);
+  const capabilities = combinedSearchCapabilities(options.providers);
   const random = options.random ?? Math.random;
   const threshold = options.qualityThreshold ?? 0.35;
   const state = new Map<string, ProviderState>(
@@ -211,7 +160,7 @@ export function createAdaptiveSearchProvider(
       signal?: AbortSignal,
     ): Promise<SearchResponse> => {
       const eligible = options.providers.filter((provider) =>
-        supportsRequest(provider, request),
+        supportsSearchRequest(provider, request),
       );
       if (eligible.length === 0) {
         throw new Error("没有满足当前能力和参数要求的搜索 Provider。");

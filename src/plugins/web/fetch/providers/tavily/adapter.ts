@@ -1,4 +1,7 @@
-import { WebFetchInputError } from "../../../shared/errors.js";
+import {
+  WebFetchInputError,
+  WebFetchProviderError,
+} from "../../../shared/errors.js";
 import type {
   FetchCapabilities,
   FetchProvider,
@@ -57,17 +60,36 @@ export function createTavilyFetchProvider(
       signal?: AbortSignal,
     ): Promise<FetchedPage> => {
       const url = validateUrl(request.url);
-      const response = await client.extract(
-        {
-          urls: [url],
-          extract_depth: extractDepth,
-          format: "markdown",
-          include_published_date: true,
-          include_usage: true,
-        },
-        signal,
-      );
-      return mapTavilyExtractResponse(url, response);
+      const extract = async (
+        depth: TavilyExtractDepth,
+      ): Promise<FetchedPage> => {
+        const response = await client.extract(
+          {
+            urls: [url],
+            extract_depth: depth,
+            format: "markdown",
+            include_published_date: true,
+            include_usage: true,
+          },
+          signal,
+        );
+        return mapTavilyExtractResponse(url, response);
+      };
+
+      try {
+        return await extract(extractDepth);
+      } catch (error) {
+        if (
+          extractDepth === "basic" &&
+          error instanceof WebFetchProviderError &&
+          error.code === "empty_content" &&
+          signal?.aborted !== true
+        ) {
+          return extract("advanced");
+        }
+
+        throw error;
+      }
     },
   };
 }

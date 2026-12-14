@@ -79,6 +79,38 @@ describe("selectFinalizationEvidence", () => {
     );
   });
 
+  it("keeps multiple paged chunks of the same fetched URL", () => {
+    const messages: LlmMessage[] = [
+      { role: "user", content: "长页面问题" },
+      toolMessage("web-fetch", {
+        ok: true,
+        url: "https://a.example/long",
+        title: "长页面",
+        content: "第一段正文。",
+        offset: 0,
+        totalCharacters: 12,
+        source: { url: "https://a.example/long", title: "长页面" },
+      }),
+      toolMessage("web-fetch", {
+        ok: true,
+        url: "https://a.example/long",
+        title: "长页面",
+        content: "第二段正文。",
+        offset: 6,
+        totalCharacters: 12,
+        source: { url: "https://a.example/long", title: "长页面" },
+      }),
+    ];
+
+    const text = selectFinalizationEvidence(messages, {
+      maxChars: 10_000,
+    }) ?? "";
+
+    expect(text).toContain("第一段正文");
+    expect(text).toContain("第二段正文");
+    expect(text).toContain("起始字符 6");
+  });
+
   it("returns undefined when the turn has no structured sources", () => {
     const messages: LlmMessage[] = [
       { role: "user", content: "没有搜索结果" },
