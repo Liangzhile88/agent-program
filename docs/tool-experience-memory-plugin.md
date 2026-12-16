@@ -1,5 +1,7 @@
 # Tool Experience Memory 插件设计
 
+> 当前状态：设计文档，尚未接入当前运行链路。现状以 [项目架构](architecture.md) 和 [多 Backend 实现状态](adaptive-multi-search-backends.md) 为准。
+
 ## 1. 目标
 
 设计一个通用 Memory 插件，为所有 Agent Tool 自动沉淀经验，并让经验影响后续工具调用。

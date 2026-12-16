@@ -1,5 +1,7 @@
 import type { AgentToolGuard } from "../core/tools/index.js";
+import { extractCutoffDate } from "../core/runtime/index.js";
 import { createEvidenceCompletion } from "./evidence-completion.js";
+import { createEvidenceCoverage } from "./evidence-coverage.js";
 
 export interface ResearchGuardOptions {
   readonly initialSearchCalls?: number;
@@ -35,15 +37,27 @@ function extractQuotedAnchors(question: string): string[] {
   );
 }
 
+function stripTimeScopePrefix(value: string): string {
+  return value
+    .replace(/^(?:截至|截止到|截止至|截止)\s*[^，,。；;:：]*[，,。；;:：]\s*/u, "")
+    .replace(
+      /^(?:截至|截止到|截止至|截止)\s*\d{4}\s*(?:年|[-/.])\s*\d{1,2}\s*(?:月|[-/.])\s*\d{1,2}\s*[日号]?\s*/u,
+      "",
+    )
+    .replace(/^的\s*/u, "");
+}
+
 function extractAnchors(question: string): string[] {
   const quoted = extractQuotedAnchors(question);
   if (quoted.length > 0) {
     return [...new Set(quoted)];
   }
 
-  const normalized = question
-    .trim()
-    .replace(/^(?:请问|问一下|我想知道|你知道)\s*/u, "");
+  const normalized = stripTimeScopePrefix(
+    question
+      .trim()
+      .replace(/^(?:请问|问一下|我想知道|你知道)\s*/u, ""),
+  );
   const chinese = /^(.{2,40}?)(?:在网络上|在网上|在互联网上|是什么|是谁|指谁|是什么意思|什么意思|什么梗|的梗|怎么火|为什么火)/u.exec(
     normalized,
   )?.[1]?.trim();
@@ -146,11 +160,37 @@ function isHanTerm(value: string): boolean {
   return /^\p{Script=Han}+$/u.test(value);
 }
 
+function queryEvidenceFacets(query: string): string {
+  const facets = new Set<string>();
+  if (/\d{4}\s*(?:年|[-/.])\s*\d{1,2}/u.test(query)) {
+    facets.add("date");
+  }
+  if (/快照|snapshot/iu.test(query)) {
+    facets.add("snapshot");
+  }
+  if (
+    /存档|归档|页面历史|历史页面|历史版本|网页存档|web\s*archive|wayback|cache|缓存/iu.test(
+      query,
+    )
+  ) {
+    facets.add("archive");
+  }
+  if (/历史版本|历史页面|页面历史|版本历史|version\s*history/iu.test(query)) {
+    facets.add("history");
+  }
+  if (/实时|当前|最新|live|current/iu.test(query)) {
+    facets.add("live");
+  }
+  return [...facets].sort().join(",");
+}
+
 export function createResearchGuard(
   originalQuestion: string,
   options: ResearchGuardOptions = {},
 ): AgentToolGuard {
-  const anchors = extractAnchors(originalQuestion).map(normalize);
+  const rawAnchors = extractAnchors(originalQuestion);
+  const anchors = rawAnchors.map(normalize);
+  const cutoffDate = extractCutoffDate(originalQuestion);
   const maxSearchCalls = options.maxSearchCalls ?? 8;
   const progressSearchBonus = Math.max(0, options.progressSearchBonus ?? 1);
   const initialSearchCalls = Math.min(
@@ -159,6 +199,9 @@ export function createResearchGuard(
   );
   let searchAllowance = initialSearchCalls;
   const evidence = createEvidenceCompletion(originalQuestion);
+  const coverage = createEvidenceCoverage(originalQuestion, {
+    anchors: rawAnchors,
+  });
   const maxBlockedCalls = options.maxBlockedCalls ?? 4;
   const maxConsecutiveNoProgress =
     options.maxConsecutiveNoProgress ?? 2;
@@ -254,11 +297,18 @@ export function createResearchGuard(
         };
       }
 
-      const duplicate = seenQueries.some(
-        (previous) =>
-          normalize(previous) === normalizedQuery ||
-          similarity(previous, query) >= similarityThreshold,
-      );
+      const duplicate = seenQueries.some((previous) => {
+        if (normalize(previous) === normalizedQuery) {
+          return true;
+        }
+        if (
+          cutoffDate !== null &&
+          queryEvidenceFacets(previous) !== queryEvidenceFacets(query)
+        ) {
+          return false;
+        }
+        return similarity(previous, query) >= similarityThreshold;
+      });
       if (duplicate) {
         blockedCalls += 1;
         return {
@@ -275,9 +325,13 @@ export function createResearchGuard(
       if (call.name === "web-fetch") {
         rememberDiscoveredText(call.name, output);
         const evidenceDecision = evidence.observe(call.name, output);
-        return evidenceDecision === null
+        if (evidenceDecision !== null) {
+          return { stop: true, reason: evidenceDecision.reason };
+        }
+        const coverageDecision = coverage.observe(call.name, output);
+        return coverageDecision === null
           ? {}
-          : { stop: true, reason: evidenceDecision.reason };
+          : { stop: true, reason: coverageDecision.reason };
       }
 
       if (call.name !== "web-search") {
@@ -311,12 +365,26 @@ export function createResearchGuard(
         return { stop: true, reason: evidenceDecision.reason };
       }
 
+      const coverageDecision = coverage.observe(call.name, output);
+      if (coverageDecision !== null) {
+        return { stop: true, reason: coverageDecision.reason };
+      }
+
       if (consecutiveNoProgress >= maxConsecutiveNoProgress) {
-        return {
-          stop: true,
-          reason:
-            "连续搜索没有发现新的结果 URL，停止重复检索并使用已有资料回答。",
-        };
+        const coverageStatus = coverage.status();
+        const partialCoverage =
+          coverageStatus.covered.length > 0 &&
+          coverageStatus.missing.length > 0;
+        if (
+          !partialCoverage ||
+          executedSearchCalls >= searchAllowance
+        ) {
+          return {
+            stop: true,
+            reason:
+              "连续搜索没有发现新的结果 URL，停止重复检索并使用已有资料回答。",
+          };
+        }
       }
       if (seenUrls.size >= maxCandidateUrls) {
         return {

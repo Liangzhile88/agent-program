@@ -104,13 +104,21 @@ export {
 } from "./core/llm/index.js";
 export {
   buildCountStrategyPrompt,
+  buildCutoffDateStrategyPrompt,
   buildOriginStrategyPrompt,
   buildQuestionStrategyPrompt,
+  buildRuntimeDatePrompt,
   classifyQuestion,
   extractCutoffDate,
+  extractEvidenceDateClues,
   isCountQuestion,
+  mergeEvidenceDateClues,
+  normalizeEvidenceDate,
+  resolveRuntimeDate,
+  type EvidenceDateClue,
   type QuestionKind,
   type QuestionProfile,
+  type RuntimeDateInfo,
 } from "./core/runtime/index.js";
 export {
   appendTextContent,

@@ -1,5 +1,6 @@
 import { assembleLlmRequest } from "../../core/llm/assembler.js";
 import { AssistantStreamAccumulator } from "../../core/llm/assistant-stream.js";
+import { buildRuntimeDatePrompt } from "../../core/runtime/index.js";
 import type {
   LlmMessage,
   LlmProvider,
@@ -14,6 +15,7 @@ export interface ChatSessionOptions {
   readonly temperature: number;
   readonly maxOutputTokens?: number;
   readonly history?: readonly LlmMessage[];
+  readonly now?: () => Date | null;
 }
 
 export class ChatSession {
@@ -23,6 +25,7 @@ export class ChatSession {
   #systemPrompt: string;
   readonly #temperature: number;
   readonly #maxOutputTokens: number | undefined;
+  readonly #now: () => Date | null;
   #messages: LlmMessage[];
 
   constructor(options: ChatSessionOptions) {
@@ -33,6 +36,7 @@ export class ChatSession {
     this.#temperature = options.temperature;
     this.#maxOutputTokens = options.maxOutputTokens;
     this.#messages = [...(options.history ?? [])];
+    this.#now = options.now ?? (() => new Date());
   }
 
   get messages(): readonly LlmMessage[] {
@@ -75,7 +79,12 @@ export class ChatSession {
   ): AsyncIterable<LlmStreamEvent> {
     const request = assembleLlmRequest({
       model: this.#model,
-      systemPrompt: this.#systemPrompt,
+      systemPrompt: [
+        this.#systemPrompt,
+        buildRuntimeDatePrompt(this.#now()),
+      ]
+        .filter((part) => part.length > 0)
+        .join("\n\n"),
       history: this.#messages,
       input,
       temperature: this.#temperature,

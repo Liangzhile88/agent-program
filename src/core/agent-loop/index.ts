@@ -13,6 +13,7 @@ import type {
   LlmUsage,
 } from "../llm/types.js";
 import type { AgentToolGuard } from "../tools/types.js";
+import { extractCutoffDate } from "../runtime/index.js";
 import {
   ToolInputValidationError,
   validateToolArguments,
@@ -237,12 +238,23 @@ function collectToolEvidence(messages: readonly LlmMessage[]): string {
     .join("\n\n");
 }
 
+function lastUserQuestion(messages: readonly LlmMessage[]): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "user") {
+      return message.content;
+    }
+  }
+  return "";
+}
+
 function buildFinalizationPrompt(
   messages: readonly LlmMessage[],
   reason: string,
   evidenceOverride: string | undefined,
   retry: boolean,
 ): string {
+  const cutoffDate = extractCutoffDate(lastUserQuestion(messages));
   const conversation = messages
     .filter(
       (message) =>
@@ -270,7 +282,7 @@ function buildFinalizationPrompt(
     "1. 第一行先给核心结论与题干要求的字段值（数字、姓名、日期、名称等），能确定时直接写具体答案。",
     "2. 再给 1-2 条最关键依据；证据不足、证据冲突或尚未完全核验时，仍要先给最可能的答案，再用一句话明确标注不确定。",
     "3. 禁止输出空内容，禁止以“资料不足”“无法确认”或停止检索说明代替答案；证据有限时也必须给出最可能答案。",
-    "4. 不要输出分析过程或内部推理；证据冲突时按日期最早的原始来源取舍；题目带截止日期且同时出现实时当前值与历史页面/快照值时，优先采用历史页面/截止日期对应值并括注当前值；累计总量有多个未标日期候选值时优先采用较小的较早值并括注较新值；不要声称执行了未列出的工具。",
+    `4. 不要输出分析过程或内部推理；证据冲突时按日期最早的原始来源取舍；题目带截止日期且同时出现实时当前值与历史页面/快照值时，优先采用历史页面/截止日期对应值并括注当前值；累计总量有多个未标日期候选值时优先采用较小的较早值并括注较新值；不要声称执行了未列出的工具。${cutoffDate === null ? "" : ` 本题带明确截止日期（${cutoffDate}）：最终输出前核对关键数值或事实的证据日期，优先采用日期与截止日期匹配或最接近截止日的历史页面/快照/存档/历史版本值；如果只有实时接口或页面当前值，必须明确标注为“当前值”，不得写成截止日的精确值；没有日期证据时说明无法对齐的时间限制。`}`,
     "5. 最多 5-8 行。",
     ...(retry
       ? [

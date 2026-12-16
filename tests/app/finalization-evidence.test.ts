@@ -123,4 +123,76 @@ describe("selectFinalizationEvidence", () => {
 
     expect(selectFinalizationEvidence(messages)).toBeUndefined();
   });
+
+  it("orders cutoff-matching evidence first and surfaces date clues", () => {
+    const messages: LlmMessage[] = [
+      {
+        role: "user",
+        content: "截至 2025年3月1日，某创作者共计回答多少个问题？",
+      },
+      toolMessage("web-search", {
+        ok: true,
+        providerId: "mock",
+        query: "某创作者 回答数",
+        results: [
+          {
+            sourceId: "live",
+            title: "实时主页",
+            url: "https://live.example/profile",
+            snippet: "当前回答数 1200",
+            publishedAt: "2025-03-02",
+          },
+          {
+            sourceId: "snapshot",
+            title: "历史快照",
+            url: "https://snapshot.example/profile",
+            snippet: "截至2025年3月1日，回答数 1180",
+            publishedAt: "2025-03-01",
+          },
+        ],
+      }),
+    ];
+
+    const text =
+      selectFinalizationEvidence(messages, { maxChars: 10_000 }) ?? "";
+
+    expect(text).toContain("题目截止日期：2025-03-01");
+    expect(text).toContain("已识别 1 个证据日期与截止日期匹配");
+    expect(text).toContain("证据日期对齐：与题目截止日期 2025-03-01 匹配");
+    expect(text).toContain("证据日期线索");
+    expect(text).toContain("截至2025年3月1日，回答数 1180");
+    expect(text.indexOf("https://snapshot.example/profile")).toBeLessThan(
+      text.indexOf("https://live.example/profile"),
+    );
+  });
+
+  it("warns when dated questions have no cutoff-aligned evidence", () => {
+    const messages: LlmMessage[] = [
+      {
+        role: "user",
+        content: "截至 2025年3月1日，某公司CEO是谁？",
+      },
+      toolMessage("web-search", {
+        ok: true,
+        providerId: "mock",
+        query: "某公司 CEO",
+        results: [
+          {
+            sourceId: "live",
+            title: "当前资料",
+            url: "https://live.example/ceo",
+            snippet: "当前 CEO 是某某",
+            publishedAt: "2025-03-02",
+          },
+        ],
+      }),
+    ];
+
+    const text =
+      selectFinalizationEvidence(messages, { maxChars: 10_000 }) ?? "";
+
+    expect(text).toContain("题目截止日期：2025-03-01");
+    expect(text).toContain("未识别到与截止日期明确匹配的日期证据");
+    expect(text).toContain("证据日期对齐：未发现");
+  });
 });

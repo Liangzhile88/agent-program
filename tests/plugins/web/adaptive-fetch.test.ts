@@ -32,7 +32,10 @@ const working: FetchProvider = {
     providerId: "working",
     url,
     title: "Page",
-    content: "content",
+    content:
+      "This is a complete article body returned by the adaptive fetch test provider. ".repeat(
+        3,
+      ),
   }),
 };
 
@@ -46,6 +49,61 @@ describe("adaptive fetch", () => {
     });
 
     expect(page.providerId).toBe("working");
+  });
+
+  it("falls back when the first provider returns a low-quality page", async () => {
+    const challenge: FetchProvider = {
+      id: "challenge",
+      label: "Challenge",
+      capabilities,
+      fetch: async ({ url }) => ({
+        providerId: "challenge",
+        url,
+        title: "Just a moment...",
+        content: "Enable JavaScript to pass the security check.",
+      }),
+    };
+    const provider = createAdaptiveFetchProvider({
+      providers: [challenge, working],
+    });
+    const page = await provider.fetch({
+      url: "https://example.com/page",
+    });
+
+    expect(page.providerId).toBe("working");
+  });
+
+  it("returns the best low-quality page when all adaptive providers are low quality", async () => {
+    const challenge: FetchProvider = {
+      id: "challenge",
+      label: "Challenge",
+      capabilities,
+      fetch: async ({ url }) => ({
+        providerId: "challenge",
+        url,
+        title: "Just a moment...",
+        content: `Verify you are human. ${"x".repeat(200)}`,
+      }),
+    };
+    const short: FetchProvider = {
+      id: "short",
+      label: "Short",
+      capabilities,
+      fetch: async ({ url }) => ({
+        providerId: "short",
+        url,
+        title: "Short",
+        content: "Tiny page.",
+      }),
+    };
+    const provider = createAdaptiveFetchProvider({
+      providers: [challenge, short],
+    });
+    const page = await provider.fetch({
+      url: "https://example.com/page",
+    });
+
+    expect(page.providerId).toBe("short");
   });
 
   it("returns a structured failure when all providers fail", async () => {

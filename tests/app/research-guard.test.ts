@@ -536,4 +536,110 @@ describe("research guard", () => {
     guard.afterCall?.(first, searchOutput([]));
     expect(guard.beforeCall?.(first)?.errorType).toBe("duplicate_query");
   });
+
+  it("stops early once the required evidence dimensions are covered", () => {
+    const guard = createResearchGuard(
+      "截至2025年3月1日，某公司CEO是谁？",
+    );
+    const fetch = {
+      id: "call-fetch",
+      name: "web-fetch",
+      arguments: { url: "https://corp.example/snapshot" },
+    };
+    const decision = guard.afterCall?.(fetch, {
+      ok: true,
+      title: "历史快照",
+      content: "某公司CEO为张三。",
+      publishedAt: "2025-03-01",
+      source: {
+        id: "src",
+        url: "https://corp.example/snapshot",
+        title: "历史快照",
+      },
+    });
+
+    expect(decision?.stop).toBe(true);
+    expect(decision?.reason).toContain("证据已覆盖题目关键维度");
+    expect(decision?.reason).toContain("时间/截止日期");
+  });
+
+  it("does not stop while a required dimension is still missing", () => {
+    const guard = createResearchGuard(
+      "截至2025年3月1日，某公司CEO是谁？",
+    );
+    const fetch = {
+      id: "call-fetch",
+      name: "web-fetch",
+      arguments: { url: "https://corp.example/about" },
+    };
+    const decision = guard.afterCall?.(fetch, {
+      ok: true,
+      title: "公司介绍",
+      content: "某公司CEO为张三。",
+      publishedAt: "2025-03-02",
+      source: {
+        id: "src",
+        url: "https://corp.example/about",
+        title: "公司介绍",
+      },
+    });
+
+    expect(decision?.stop).not.toBe(true);
+  });
+
+  it("continues varied searches while coverage is partial within allowance", () => {
+    const guard = createResearchGuard("“沙虫酸奶”的原料是什么？", {
+      initialSearchCalls: 3,
+      maxSearchCalls: 3,
+      progressSearchBonus: 1,
+      maxConsecutiveNoProgress: 1,
+      maxCandidateUrls: 100,
+    });
+    const first = searchCall("沙虫酸奶 原料");
+    expect(
+      guard.afterCall?.(
+        first,
+        searchOutput([
+          {
+            url: "https://one.example/a",
+            title: "沙虫酸奶资料",
+            snippet: "沙虫酸奶的主要原料是某种配料。",
+          },
+        ]),
+      )?.stop,
+    ).not.toBe(true);
+
+    const second = searchCall("沙虫酸奶 配料");
+    expect(
+      guard.afterCall?.(second, searchOutput([]))?.stop,
+    ).not.toBe(true);
+
+    const third = searchCall("沙虫酸奶 成分");
+    const decision = guard.afterCall?.(third, searchOutput([]));
+    expect(decision?.stop).toBe(true);
+    expect(decision?.reason).toContain("连续搜索没有发现新的结果 URL");
+  });
+
+  it("strips cutoff prefixes from anchors and allows time-evidence variants", () => {
+    expect(extractAnchors("截至2025年3月1日，某公司CEO是谁？")).toEqual([
+      "某公司CEO",
+    ]);
+
+    const guard = createResearchGuard(
+      "截至2025年3月1日，某公司CEO是谁？",
+      { maxConsecutiveNoProgress: 5 },
+    );
+    const base =
+      `某公司 CEO ${"相关资料 ".repeat(10)}2025年3月1日`;
+    const first = searchCall(base);
+    expect(guard.beforeCall?.(first)?.allow).toBe(true);
+    guard.afterCall?.(first, searchOutput([]));
+
+    const snapshot = searchCall(`${base} 快照`);
+    expect(guard.beforeCall?.(snapshot)?.allow).toBe(true);
+    guard.afterCall?.(snapshot, searchOutput([]));
+
+    const archive = searchCall("某公司 CEO 存档 页面历史 历史版本");
+    expect(guard.beforeCall?.(archive)?.allow).toBe(true);
+  });
 });

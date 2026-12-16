@@ -1,3 +1,8 @@
+import {
+  diagnosticError,
+  emitWebDiagnostic,
+  type WebDiagnosticHandler,
+} from "../../shared/diagnostics.js";
 import type {
   SearchHit,
   SearchProvider,
@@ -5,8 +10,8 @@ import type {
   SearchResponse,
 } from "../types.js";
 import {
+  adaptSearchRequestForProvider,
   combinedSearchCapabilities,
-  supportsSearchRequest,
 } from "./support.js";
 
 interface ProviderState {
@@ -20,6 +25,7 @@ export interface AdaptiveSearchProviderOptions {
   readonly providers: readonly SearchProvider[];
   readonly random?: () => number;
   readonly qualityThreshold?: number;
+  readonly onDiagnostic?: WebDiagnosticHandler;
 }
 
 export interface AdaptiveSearchProvider extends SearchProvider {
@@ -159,13 +165,18 @@ export function createAdaptiveSearchProvider(
       request: SearchRequest,
       signal?: AbortSignal,
     ): Promise<SearchResponse> => {
-      const eligible = options.providers.filter((provider) =>
-        supportsSearchRequest(provider, request),
-      );
-      if (eligible.length === 0) {
+      const compatible = options.providers.flatMap((provider) => {
+        const adapted = adaptSearchRequestForProvider(provider, request);
+        return adapted === null ? [] : [{ provider, adapted }];
+      });
+      if (compatible.length === 0) {
         throw new Error("没有满足当前能力和参数要求的搜索 Provider。");
       }
 
+      const adaptedByProvider = new Map(
+        compatible.map(({ provider, adapted }) => [provider, adapted]),
+      );
+      const eligible = compatible.map(({ provider }) => provider);
       const attempts = [choose(eligible)];
       const second = ordered(eligible).find(
         (provider) => provider !== attempts[0],
@@ -175,10 +186,21 @@ export function createAdaptiveSearchProvider(
       }
 
       let lastError: unknown;
-      for (const provider of attempts.slice(0, 2)) {
+      for (const [index, provider] of attempts.slice(0, 2).entries()) {
         const startedAt = performance.now();
+        const adapted = adaptedByProvider.get(provider);
+        const degraded = adapted?.degraded ?? false;
+        const droppedFilters = adapted?.droppedFilters ?? [];
+        const limitClamped =
+          adapted !== undefined && adapted.request.limit !== request.limit;
+        const attempt = index + 1;
+        const fallback = index > 0;
+
         try {
-          const response = await provider.search(request, signal);
+          const response = await provider.search(
+            adapted?.request ?? request,
+            signal,
+          );
           const latencyMs = Math.round(performance.now() - startedAt);
           const quality = qualityScore(
             provider.id,
@@ -186,10 +208,44 @@ export function createAdaptiveSearchProvider(
             request.limit,
           );
           record(provider.id, quality, latencyMs, true);
-          if (response.results.length > 0 && quality >= threshold) {
+          const accepted =
+            response.results.length > 0 && quality >= threshold;
+          emitWebDiagnostic(options.onDiagnostic, {
+            type: "web-search-attempt",
+            providerId: response.providerId || provider.id,
+            attempt,
+            fallback,
+            outcome: accepted
+              ? "success"
+              : response.results.length === 0
+                ? "empty"
+                : "low_quality",
+            selected: accepted,
+            durationMs: latencyMs,
+            resultCount: response.results.length,
+            qualityScore: Math.round(quality * 100) / 100,
+            degraded,
+            droppedFilters,
+            limitClamped,
+          });
+          if (accepted) {
             return response;
           }
         } catch (error) {
+          const durationMs = Math.round(performance.now() - startedAt);
+          emitWebDiagnostic(options.onDiagnostic, {
+            type: "web-search-attempt",
+            providerId: provider.id,
+            attempt,
+            fallback,
+            outcome: "error",
+            selected: false,
+            durationMs,
+            degraded,
+            droppedFilters,
+            limitClamped,
+            ...diagnosticError(error),
+          });
           if (signal?.aborted === true) {
             throw error;
           }

@@ -4,6 +4,11 @@ import {
   WebSearchProviderError,
 } from "../../shared/errors.js";
 import {
+  diagnosticError,
+  emitWebDiagnostic,
+  type WebDiagnosticHandler,
+} from "../../shared/diagnostics.js";
+import {
   ProviderFailoverState,
   type FailoverStateOptions,
 } from "../../shared/failover.js";
@@ -13,13 +18,14 @@ import type {
   SearchResponse,
 } from "../types.js";
 import {
+  adaptSearchRequestForProvider,
   combinedSearchCapabilities,
-  supportsSearchRequest,
 } from "./support.js";
 
 export interface OrderedSearchProviderOptions extends FailoverStateOptions {
   readonly providers: readonly SearchProvider[];
   readonly maxProvidersPerCall?: number;
+  readonly onDiagnostic?: WebDiagnosticHandler;
 }
 
 export interface OrderedSearchProvider extends SearchProvider {
@@ -55,19 +61,25 @@ export function createOrderedSearchProvider(
       request: SearchRequest,
       signal?: AbortSignal,
     ): Promise<SearchResponse> => {
-      const eligible = options.providers.filter((provider) =>
-        supportsSearchRequest(provider, request),
-      );
+      const compatible = options.providers.flatMap((provider) => {
+        const adapted = adaptSearchRequestForProvider(provider, request);
+        return adapted === null ? [] : [{ provider, adapted }];
+      });
 
-      if (eligible.length === 0) {
+      if (compatible.length === 0) {
         throw new WebSearchProviderError(
           "ordered",
           "没有满足当前能力和参数要求的搜索 Provider。",
         );
       }
 
+      const eligible = [
+        ...compatible.filter(({ adapted }) => !adapted.degraded),
+        ...compatible.filter(({ adapted }) => adapted.degraded),
+      ];
+
       const usable = eligible.filter(
-        (provider) => !health.isUnavailable(provider.id),
+        ({ provider }) => !health.isUnavailable(provider.id),
       );
 
       if (usable.length === 0) {
@@ -77,7 +89,7 @@ export function createOrderedSearchProvider(
         );
       }
 
-      const ready = usable.filter((provider) =>
+      const ready = usable.filter(({ provider }) =>
         health.isReady(provider.id),
       );
       const candidates = (ready.length > 0 ? ready : usable).slice(
@@ -87,18 +99,71 @@ export function createOrderedSearchProvider(
       let lastEmpty: SearchResponse | null = null;
       let lastError: unknown;
 
-      for (const provider of candidates) {
+      for (const [index, { provider, adapted }] of candidates.entries()) {
+        const startedAt = performance.now();
+        const degraded = adapted.degraded;
+        const droppedFilters = adapted.droppedFilters;
+        const limitClamped = adapted.request.limit !== request.limit;
+        const attempt = index + 1;
+        const fallback = index > 0;
+
         try {
-          const response = await provider.search(request, signal);
+          const response = await provider.search(adapted.request, signal);
+          const durationMs = Math.round(performance.now() - startedAt);
 
           health.recordSuccess(provider.id);
 
           if (response.results.length > 0) {
+            emitWebDiagnostic(options.onDiagnostic, {
+              type: "web-search-attempt",
+              providerId: response.providerId || provider.id,
+              attempt,
+              fallback,
+              outcome: "success",
+              selected: true,
+              durationMs,
+              resultCount: response.results.length,
+              degraded,
+              droppedFilters,
+              limitClamped,
+            });
             return response;
           }
 
+          emitWebDiagnostic(options.onDiagnostic, {
+            type: "web-search-attempt",
+            providerId: response.providerId || provider.id,
+            attempt,
+            fallback,
+            outcome: "empty",
+            selected: false,
+            durationMs,
+            resultCount: 0,
+            degraded,
+            droppedFilters,
+            limitClamped,
+          });
           lastEmpty = response;
         } catch (error) {
+          const durationMs = Math.round(performance.now() - startedAt);
+
+          emitWebDiagnostic(options.onDiagnostic, {
+            type: "web-search-attempt",
+            providerId:
+              error instanceof WebProviderError
+                ? error.providerId || provider.id
+                : provider.id,
+            attempt,
+            fallback,
+            outcome: "error",
+            selected: false,
+            durationMs,
+            degraded,
+            droppedFilters,
+            limitClamped,
+            ...diagnosticError(error),
+          });
+
           if (signal?.aborted === true) {
             throw error;
           }

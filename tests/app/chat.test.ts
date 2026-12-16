@@ -63,4 +63,39 @@ describe("ChatSession", () => {
 
     expect(chunks.join("")).toBe("完整回答");
   });
+
+  it("injects the current runtime date into every request", async () => {
+    const systemPrompts: string[] = [];
+    let current = new Date(2026, 11, 16, 12, 0);
+    const provider: LlmProvider = {
+      complete: async (request) => {
+        systemPrompts.push(request.messages[0]?.content ?? "");
+        return {
+          model: "test-model",
+          content: "答",
+          finishReason: "stop",
+        };
+      },
+    };
+    const session = new ChatSession({
+      provider,
+      providerLabel: "Test",
+      model: "test-model",
+      systemPrompt: "简洁回答",
+      temperature: 0,
+      now: () => current,
+    });
+
+    for await (const event of session.send("第一问")) {
+      void event;
+    }
+    current = new Date(2026, 11, 17, 12, 0);
+    for await (const event of session.send("第二问")) {
+      void event;
+    }
+
+    expect(systemPrompts[0]).toContain("当前日期是 2026-12-16");
+    expect(systemPrompts[1]).toContain("当前日期是 2026-12-17");
+    expect(systemPrompts[1]).not.toContain("2026-12-16");
+  });
 });

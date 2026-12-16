@@ -1,5 +1,63 @@
 # 多 Web Search Backend 与自适应优先级设计
 
+## 当前实现状态
+
+已实现：
+
+- Search Provider：DeepSeek、Serper、Tavily、Firecrawl、DuckDuckGo、360。
+- Fetch Provider：DeepSeek、Tavily、Firecrawl、Jina Reader、Direct Fetch。
+- `webSearch.provider` 支持 `deepseek | serper | tavily | firecrawl | duckduckgo | 360 | auto`。
+- `webFetch.provider` 支持 `deepseek | tavily | firecrawl | jina | direct | auto`。
+- 固定 Provider 可配置 `fallbackProviders`，使用 `OrderedSearchProvider` / `OrderedFetchProvider` 按顺序回退：
+  - 跳过缺少 API Key 的 Provider；DuckDuckGo、360、Jina、Direct 无需 Key。
+  - 按 Provider 能力适配搜索过滤条件，无法支持的字段会丢弃并标记 `degraded`/`droppedFilters`，降级请求排在正常请求之后。
+  - 顺序搜索在空结果或一般错误时继续下一 Provider；`400` 通常不 failover，但 `provider_query_rejected` 会 failover。
+  - 顺序抓取遇到 `400/404/410` 不 failover；`empty_content` 会 failover；其他错误继续尝试下一后端。
+- `auto` 是进程内自适应路由：
+  - 搜索只把已配置 Key 的 DeepSeek、Serper、Tavily 放入候选。
+  - 抓取只把已配置 Key 的 DeepSeek、Tavily 放入候选。
+  - 搜索按结果数量、字段完整度、排序分数和域名多样性计算质量分（阈值 0.35），用 EWMA 维护质量、成功率和延迟状态，保留 12% 探索，最多尝试两个 Provider。
+  - 抓取按配置顺序尝试最多两个 Provider，并应用正文质量判断。
+- 顺序回退路由使用 `ProviderFailoverState` 维护健康状态：
+  - `401` 使 Provider 标记为不可用。
+  - `403/408/429/5xx` 和可重试网络错误进入冷却；`429` 冷却时间指数增长，最长 5 分钟。
+  - `4xx`（除 403/408/429）、`empty_content` 和单请求非重试失败不会冷却整个 Provider。
+- Fetch 正文质量检查：验证码、人机校验、访问受限、Cookie/登录/付费墙提示或有效正文少于 80 字符视为低质量；低质量结果继续尝试下一后端，全部低质量时返回最佳低质量页面。
+- 本地诊断事件记录每次尝试的 Provider、序号、是否 fallback、结果、耗时、降级/丢弃过滤条件、质量原因、最终选择、缓存命中和错误摘要，敏感信息脱敏，不发送给模型。
+- 全部失败时返回结构化失败，允许 Agent 换 URL 或使用摘要。
+
+尚未实现：
+
+- 跨进程持久化路由状态。
+- 搜索 intent bucket 与基于 `web-fetch` / citation 的强命中追踪。
+- 相似 query 纠正检测和最终回答 citation 匹配。
+- Lesson Memory 对路由的长期影响。
+- 文档中早期示例的 `webSearch.routing`、`webSearch.providers` 细粒度配置；当前实际配置字段只有 `provider`、`fallbackProviders`、`defaultLimit`、`maxLimit`、`maxChars` 等。
+
+因此当前 `auto` 是进程内、保守的基础自适应版本；固定顺序的 `fallbackProviders` 与 `auto` 是两种不同模式：`auto` 不能同时配置 `fallbackProviders`。
+
+### 当前配置示例
+
+```json
+{
+  "webSearch": {
+    "enabled": true,
+    "provider": "serper",
+    "fallbackProviders": ["tavily", "firecrawl", "duckduckgo", "360"],
+    "defaultLimit": 5,
+    "maxLimit": 10
+  },
+  "webFetch": {
+    "enabled": true,
+    "provider": "tavily",
+    "fallbackProviders": ["firecrawl", "jina", "direct"],
+    "maxChars": 12000
+  }
+}
+```
+
+> 说明：以下第 2 节起保留早期设计推演和更完整的理想路由方案，用于说明设计背景；其中接口、配置字段、分数公式和“尚未实现”描述以本节的当前实现状态为准。
+
 ## 1. 目标
 
 ## 当前实现状态
@@ -463,7 +521,7 @@ failurePenalty = consecutiveFailures * 0.12
 | `0 结果` | 降低当前 intent 的分数，不永久禁用 |
 | 用户主动取消 | 不计入 Provider 质量 |
 
-## 14. 配置设计
+## 14. 配置设计（早期方案，当前配置字段见文首“当前实现状态”）
 
 `webSearch.provider` 保留为兼容字段：
 

@@ -17,28 +17,28 @@
 
 已实现：
 
-- `SearchProvider`、请求、结果和能力契约。
-- `SearchProviderRegistry`。
-- DeepSeek Search 配置、HTTP Client、响应 Mapper 和 Adapter。
-- Serper Search Provider。
-- Tavily Search Provider。
-- `provider: auto` 的基础质量路由和串行回退。
-- `web-search` Agent Tool。
-- `web-fetch` Provider、Registry 和 Agent Tool。
-- DeepSeek `POST /v1/tools/fetch` 接入。
-- Tavily `POST /v1/extract` Fetch fallback。
-- `webFetch.provider = auto` 串行回退。
-- 正文长度限制、域名范围检查和 `SourceDocument` 转换。
-- 域名范围过滤、URL 去重、`SourceDocument` 转换和稳定来源 ID。
-- DeepSeek 请求映射、响应映射和 429 可重试错误测试。
+- `SearchProvider`、`FetchProvider` 请求、结果、能力和注册表契约。
+- Search Provider：DeepSeek、Serper、Tavily、Firecrawl、DuckDuckGo、360。
+- Fetch Provider：DeepSeek、Tavily、Firecrawl、Jina Reader、Direct Fetch。
+- `web-search`、`web-fetch`、`web-assets`、`web-image-search` Agent Tool。
+- `webSearch.provider` / `webFetch.provider` 的 `auto` 自适应路由：
+  - 搜索只纳管已配置 Key 的 DeepSeek、Serper、Tavily；抓取只纳管已配置 Key 的 DeepSeek、Tavily。
+  - 进程内维护质量、成功率和延迟状态，12% 探索，低质量或空结果时串行尝试第二个 Provider。
+- 固定 Provider 的 `fallbackProviders` 顺序回退：按配置顺序尝试，跳过缺少 Key 的 Provider，按能力适配过滤条件并标记降级。
+- Fetch 正文质量检查：识别验证码、人机校验、Cookie/登录/付费墙提示和有效正文过少；低质量页面继续尝试下一后端，全部失败时返回最佳低质量结果。
+- 抓取缓存、正文长度限制、偏移读取、域名范围检查、URL 去重和 `SourceDocument` 转换。
+- 本地诊断事件：搜索/抓取尝试、降级/丢弃过滤条件、低质量原因、最终选择、缓存命中、耗时和错误摘要。
+- `web-assets` 网页/GitHub 图片链接验证和附件读取；`web-image-search` Serper/Tavily 图片搜索，最多尝试两个 Provider。
 
 命令行接入：
 
-- `dsh` 和 `dsh prompt` 在启用 web-search 时会创建工具感知的 `AgentChatSession`。
-- `web-search` 被注入 `AgentDefinition.tools`，通过 `agent-loop` 执行。
-- `--web-search` 强制启用，`--no-web-search` 强制关闭。
-- `--web-fetch` 和 `--no-web-fetch` 独立控制网页抓取。
-- 默认在检测到 DeepSeek API Key 时启用。
+- `dsh` 和 `dsh prompt` 在启用 web 工具时会创建工具感知的 `AgentChatSession`。
+- `web-search`、`web-fetch`、`web-assets`、`web-image-search` 被注入 `AgentDefinition.tools`，通过 `agent-loop` 执行。
+- `--web-search` / `--no-web-search` 和 `--web-fetch` / `--no-web-fetch` 独立控制启用状态。
+- 未显式配置时，检测到 DeepSeek API Key 可启用搜索；`web-fetch` 默认跟随 `web-search`。
+- `bench/harness-dsh.mjs` 会拒绝使用 `deepseek`、`auto` 或包含 `deepseek` fallback 的 benchmark 配置，避免平台跑分误用 DeepSeek Web 工具计费。
+
+> 说明：以下第 2 节起保留早期插件设计背景与接口讨论，部分示例配置和“未来 Provider”列表不代表当前实现；当前 Provider 列表、配置字段和路由行为以上述状态及 [多 Backend 文档](adaptive-multi-search-backends.md) 为准。
 
 ## 2. 放置位置
 
@@ -611,20 +611,16 @@ plugins/web/search/providers/
 
 如果某个 Provider 不支持正文、日期过滤或站点过滤，应返回明确能力限制，不要静默忽略。
 
-## 14. 第一版实现记录
+## 14. 当前实现记录
 
-1. 已完成 `types.ts`、`errors.ts`、`registry.ts`。
-2. 已完成 DeepSeek `config.ts`、`client.ts`、`types.ts`。
-3. 已完成 DeepSeek `mapper.ts`、`adapter.ts`。
-4. 已完成 `shared/source.ts`：SearchHit 转 SourceDocument。
-5. 已完成 `web/search/tools/web-search.ts`。
-6. 已使用模拟 `fetch` 完成请求、响应、429、域名过滤和去重测试。
-7. 真实 API 调用需要配置 DeepSeek Search API Key。
-
-下一步：
-
-- 实现 Search 结果缓存和调用预算统计。
-- 实现 `web-browser`。
+1. 已完成 `types.ts`、`errors.ts`、`registry.ts` 和公开路径检查。
+2. 已完成 Search Provider：DeepSeek、Serper、Tavily、Firecrawl、DuckDuckGo、360。
+3. 已完成 Fetch Provider：DeepSeek、Tavily、Firecrawl、Jina Reader、Direct Fetch。
+4. 已完成 `shared/source.ts`：SearchHit 到 `SourceDocument` 转换、URL 规范化与域名过滤。
+5. 已完成 `web-search`、`web-fetch`、`web-assets`、`web-image-search` 工具及模型视图压缩。
+6. 已完成 `auto` 自适应路由、`fallbackProviders` 顺序回退、Fetch 正文质量检查和本地诊断事件。
+7. 已完成抓取缓存、偏移读取、超时、重试与结构化错误测试。
+8. 测试全部使用模拟 HTTP/fetch，不访问真实外部服务；真实调用通过环境变量配置 Provider。
 
 ## 15. 当前建议结论
 

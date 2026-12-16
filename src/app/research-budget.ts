@@ -34,6 +34,7 @@ const COUNT_CANDIDATE_URL_LIMIT = 160;
 
 export interface ResearchBudgetOptions {
   readonly countQuestion?: boolean;
+  readonly datedQuestion?: boolean;
 }
 
 export function researchBudgetFor(
@@ -46,7 +47,24 @@ export function researchBudgetFor(
       : DEFAULT_RESEARCH_BUDGET;
 
   if (options.countQuestion !== true) {
-    return base;
+    if (options.datedQuestion !== true) {
+      return base;
+    }
+
+    return {
+      initialSearchCalls: Math.max(base.initialSearchCalls, 5),
+      maxSearchCalls: Math.max(base.maxSearchCalls, COUNT_SEARCH_CALL_LIMIT),
+      progressSearchBonus: base.progressSearchBonus,
+      maxBlockedCalls: base.maxBlockedCalls,
+      maxConsecutiveNoProgress: Math.max(
+        base.maxConsecutiveNoProgress,
+        4,
+      ),
+      maxCandidateUrls: Math.max(
+        base.maxCandidateUrls,
+        COUNT_CANDIDATE_URL_LIMIT,
+      ),
+    };
   }
 
   return {

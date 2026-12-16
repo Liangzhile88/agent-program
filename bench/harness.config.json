@@ -11,7 +11,10 @@
     "enabled": true,
     "provider": "serper",
     "fallbackProviders": [
-      "firecrawl"
+      "tavily",
+      "firecrawl",
+      "duckduckgo",
+      "360"
     ],
     "defaultLimit": 5,
     "maxLimit": 10
@@ -20,7 +23,9 @@
     "enabled": true,
     "provider": "tavily",
     "fallbackProviders": [
-      "firecrawl"
+      "firecrawl",
+      "jina",
+      "direct"
     ],
     "maxChars": 12000
   },

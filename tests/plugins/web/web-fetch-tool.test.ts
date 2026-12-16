@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createResearchScope } from "../../../src/core/scope/index.js";
 import {
+  createOrderedFetchProvider,
   createWebFetchTool,
   FetchProviderRegistry,
   WebFetchProviderError,
@@ -210,6 +211,48 @@ describe("web-fetch Agent Tool", () => {
 
     expect(output.ok).toBe(true);
     expect(calls).toBe(2);
+  });
+
+  it("does not replay the whole multi-provider chain on retryable errors", async () => {
+    const firstCalls = { count: 0 };
+    const secondCalls = { count: 0 };
+    const failingProvider = (
+      id: string,
+      calls: { count: number },
+    ): FetchProvider => ({
+      id,
+      label: id,
+      capabilities: { maxUrlLength: 8192, returnsMarkdown: true },
+      fetch: async () => {
+        calls.count += 1;
+        throw new WebFetchProviderError(id, "temporary failure", {
+          status: 503,
+          retryable: true,
+        });
+      },
+    });
+    const provider = createOrderedFetchProvider({
+      providers: [
+        failingProvider("first", firstCalls),
+        failingProvider("second", secondCalls),
+      ],
+      maxProvidersPerCall: 2,
+    });
+    const tool = createWebFetchTool({
+      registry: new FetchProviderRegistry([provider]),
+      scope: createResearchScope({
+        allowedDomains: ["example.com"],
+      }),
+      maxRetries: 1,
+      retryDelayMs: 0,
+    });
+    const output = (await tool.execute({
+      url: "https://example.com/article",
+    })) as WebFetchToolResult;
+
+    expect(output.ok).toBe(false);
+    expect(firstCalls.count).toBe(1);
+    expect(secondCalls.count).toBe(1);
   });
 
   it("returns actionable failure metadata for missing pages", async () => {

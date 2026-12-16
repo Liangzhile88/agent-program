@@ -3,6 +3,11 @@ import {
   WebProviderError,
 } from "../../shared/errors.js";
 import {
+  diagnosticError,
+  emitWebDiagnostic,
+  type WebDiagnosticHandler,
+} from "../../shared/diagnostics.js";
+import {
   ProviderFailoverState,
   type FailoverStateOptions,
 } from "../../shared/failover.js";
@@ -15,10 +20,16 @@ import {
   FetchAllProvidersFailedError,
   type FetchAttemptFailure,
 } from "./adaptive-provider.js";
+import {
+  assessFetchedPageQuality,
+  isBetterLowQuality,
+  type LowQualityFetchCandidate,
+} from "./quality.js";
 
 export interface OrderedFetchProviderOptions extends FailoverStateOptions {
   readonly providers: readonly FetchProvider[];
   readonly maxProvidersPerCall?: number;
+  readonly onDiagnostic?: WebDiagnosticHandler;
 }
 
 export interface OrderedFetchProvider extends FetchProvider {
@@ -54,6 +65,20 @@ function attemptFailure(
         }
       : {}),
   };
+}
+
+function selectLowQualityPage(
+  best: LowQualityFetchCandidate,
+  onDiagnostic: WebDiagnosticHandler | undefined,
+): FetchedPage {
+  emitWebDiagnostic(onDiagnostic, {
+    type: "web-fetch-selected",
+    providerId: best.providerId,
+    lowQuality: true,
+    contentChars: best.quality.contentChars,
+    qualityCode: best.quality.code,
+  });
+  return best.page;
 }
 
 export function createOrderedFetchProvider(
@@ -110,14 +135,67 @@ export function createOrderedFetchProvider(
         maxProviders,
       );
       const attempts: FetchAttemptFailure[] = [];
+      let bestLowQuality: LowQualityFetchCandidate | undefined;
 
-      for (const provider of candidates) {
+      for (const [index, provider] of candidates.entries()) {
+        const startedAt = performance.now();
+        const attempt = index + 1;
+        const fallback = index > 0;
+
         try {
           const page = await provider.fetch(request, signal);
+          const durationMs = Math.round(performance.now() - startedAt);
+          const quality = assessFetchedPageQuality(page);
+          const providerId = page.providerId || provider.id;
 
           health.recordSuccess(provider.id);
-          return page;
+
+          if (quality.ok) {
+            emitWebDiagnostic(options.onDiagnostic, {
+              type: "web-fetch-attempt",
+              providerId,
+              attempt,
+              fallback,
+              outcome: "success",
+              selected: true,
+              durationMs,
+              contentChars: quality.contentChars,
+              qualityCode: quality.code,
+            });
+            return page;
+          }
+
+          emitWebDiagnostic(options.onDiagnostic, {
+            type: "web-fetch-attempt",
+            providerId,
+            attempt,
+            fallback,
+            outcome: "low_quality",
+            selected: false,
+            durationMs,
+            contentChars: quality.contentChars,
+            qualityCode: quality.code,
+          });
+
+          if (isBetterLowQuality(quality, bestLowQuality?.quality)) {
+            bestLowQuality = { page, providerId, quality };
+          }
         } catch (error) {
+          const durationMs = Math.round(performance.now() - startedAt);
+          emitWebDiagnostic(options.onDiagnostic, {
+            type: "web-fetch-attempt",
+            providerId:
+              error instanceof WebProviderError
+                ? error.providerId || provider.id
+                : provider.id,
+            attempt,
+            fallback,
+            outcome: "error",
+            selected: false,
+            durationMs,
+            ...diagnosticError(error),
+          });
+
           if (signal?.aborted === true) {
             throw error;
           }
@@ -132,10 +210,20 @@ export function createOrderedFetchProvider(
             health.recordFailure(provider.id, error);
 
             if (!shouldFailover(error)) {
+              if (bestLowQuality !== undefined) {
+                return selectLowQualityPage(
+                  bestLowQuality,
+                  options.onDiagnostic,
+                );
+              }
               throw new FetchAllProvidersFailedError(attempts);
             }
           }
         }
+      }
+
+      if (bestLowQuality !== undefined) {
+        return selectLowQualityPage(bestLowQuality, options.onDiagnostic);
       }
 
       throw new FetchAllProvidersFailedError(attempts);

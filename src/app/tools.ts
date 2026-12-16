@@ -5,9 +5,13 @@ import {
   createAdaptiveFetchProvider,
   createDefaultDeepSeekFetchProvider,
   createDefaultDeepSeekSearchProvider,
+  createDefaultDuckDuckGoSearchProvider,
   createDefaultFirecrawlFetchProvider,
+  createDefaultDirectFetchProvider,
+  createDefaultJinaFetchProvider,
   createDefaultFirecrawlSearchProvider,
   createDefaultSerperSearchProvider,
+  createDefaultSo360SearchProvider,
   createDefaultTavilyFetchProvider,
   createDefaultTavilySearchProvider,
   createOrderedFetchProvider,
@@ -21,9 +25,12 @@ import {
   FetchProviderRegistry,
   ocrImageBytes,
   SearchProviderRegistry,
+  withFetchProviderDiagnostics,
+  withSearchProviderDiagnostics,
   type FetchProvider,
   type ImageSearchProvider,
   type SearchProvider,
+  type WebDiagnosticHandler,
 } from "../plugins/web/index.js";
 import type { AppConfig } from "./config.js";
 
@@ -45,6 +52,9 @@ function hasSearchProviderKey(name: string): boolean {
       return hasEnvValue("TAVILY_API_KEY");
     case "firecrawl":
       return hasEnvValue("FIRECRAWL_API_KEY");
+    case "duckduckgo":
+    case "360":
+      return true;
     default:
       return false;
   }
@@ -63,6 +73,9 @@ function hasFetchProviderKey(name: string): boolean {
       return hasEnvValue("TAVILY_API_KEY");
     case "firecrawl":
       return hasEnvValue("FIRECRAWL_API_KEY");
+    case "jina":
+    case "direct":
+      return true;
     default:
       return false;
   }
@@ -78,6 +91,10 @@ function createSearchProvider(name: string): SearchProvider {
       return createDefaultTavilySearchProvider();
     case "firecrawl":
       return createDefaultFirecrawlSearchProvider();
+    case "duckduckgo":
+      return createDefaultDuckDuckGoSearchProvider();
+    case "360":
+      return createDefaultSo360SearchProvider();
     default:
       throw new Error(`未知的 web-search Provider：${name}`);
   }
@@ -91,15 +108,28 @@ function createFetchProvider(name: string): FetchProvider {
       return createDefaultTavilyFetchProvider();
     case "firecrawl":
       return createDefaultFirecrawlFetchProvider();
+    case "jina":
+      return createDefaultJinaFetchProvider();
+    case "direct":
+      return createDefaultDirectFetchProvider();
     default:
       throw new Error(`未知的 web-fetch Provider：${name}`);
   }
 }
 
-export function createConfiguredTools(config: AppConfig): AgentTool[] {
+export interface CreateConfiguredToolsOptions {
+  readonly onDiagnostic?: WebDiagnosticHandler;
+}
+
+export function createConfiguredTools(
+  config: AppConfig,
+  options: CreateConfiguredToolsOptions = {},
+): AgentTool[] {
   if (!config.webSearch && !config.webFetch) {
     return [];
   }
+
+  const onDiagnostic = options.onDiagnostic;
 
   const scope = createResearchScope({
     allowedDomains: config.allowedDomains,
@@ -131,6 +161,7 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
 
       searchProvider = createAdaptiveSearchProvider({
         providers: available,
+        ...(onDiagnostic === undefined ? {} : { onDiagnostic }),
       });
     } else {
       const primary = createSearchProvider(providerName);
@@ -138,11 +169,15 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
         .filter((name) => hasSearchProviderKey(name))
         .map((name) => createSearchProvider(name));
 
+      const providers = [primary, ...fallbacks];
+
       searchProvider =
         fallbacks.length === 0
-          ? primary
+          ? withSearchProviderDiagnostics(primary, onDiagnostic)
           : createOrderedSearchProvider({
-              providers: [primary, ...fallbacks],
+              providers,
+              maxProvidersPerCall: providers.length,
+              ...(onDiagnostic === undefined ? {} : { onDiagnostic }),
             });
     }
 
@@ -191,18 +226,22 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
 
       fetchProvider = createAdaptiveFetchProvider({
         providers: available,
+        ...(onDiagnostic === undefined ? {} : { onDiagnostic }),
       });
     } else {
       const primary = createFetchProvider(providerName);
       const fallbacks = config.webFetchFallbackProviders
         .filter((name) => hasFetchProviderKey(name))
         .map((name) => createFetchProvider(name));
+      const providers = [primary, ...fallbacks];
 
       fetchProvider =
         fallbacks.length === 0
-          ? primary
+          ? withFetchProviderDiagnostics(primary, onDiagnostic)
           : createOrderedFetchProvider({
-              providers: [primary, ...fallbacks],
+              providers,
+              maxProvidersPerCall: providers.length,
+              ...(onDiagnostic === undefined ? {} : { onDiagnostic }),
             });
     }
 
@@ -212,6 +251,7 @@ export function createConfiguredTools(config: AppConfig): AgentTool[] {
         registry,
         scope,
         defaultMaxChars: config.webFetchMaxChars,
+        ...(onDiagnostic === undefined ? {} : { onDiagnostic }),
       }),
     );
   }

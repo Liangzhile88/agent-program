@@ -179,6 +179,40 @@ describe("parseAppConfig", () => {
     expect(config.webFetchFallbackProviders).toEqual(["firecrawl"]);
   });
 
+  it("accepts duckduckgo as a search fallback", () => {
+    const config = parseAppConfig([], {}, false, {
+      webSearchProvider: "serper",
+      webSearchFallbackProviders: ["duckduckgo"],
+    });
+
+    expect(config.webSearchFallbackProviders).toEqual(["duckduckgo"]);
+  });
+
+  it("accepts 360 as the last search fallback", () => {
+    const config = parseAppConfig([], {}, false, {
+      webSearchProvider: "serper",
+      webSearchFallbackProviders: ["duckduckgo", "360"],
+    });
+
+    expect(config.webSearchFallbackProviders).toEqual([
+      "duckduckgo",
+      "360",
+    ]);
+  });
+
+  it("accepts jina and direct as fetch fallbacks", () => {
+    const config = parseAppConfig([], {}, false, {
+      webFetchProvider: "tavily",
+      webFetchFallbackProviders: ["firecrawl", "jina", "direct"],
+    });
+
+    expect(config.webFetchFallbackProviders).toEqual([
+      "firecrawl",
+      "jina",
+      "direct",
+    ]);
+  });
+
   it("rejects unknown fallback providers", () => {
     expect(() =>
       parseAppConfig([], {}, false, {

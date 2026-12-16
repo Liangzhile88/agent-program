@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAttachmentStrategyPrompt,
   buildCountStrategyPrompt,
+  buildCutoffDateStrategyPrompt,
   buildOriginStrategyPrompt,
   buildQuestionStrategyPrompt,
   classifyQuestion,
@@ -218,5 +219,22 @@ describe("question policy", () => {
     expect(
       buildCountStrategyPrompt("某公司上市开支是多少美元"),
     ).toBe("");
+  });
+
+  it("adds cutoff evidence alignment rules to any dated question", () => {
+    const prompt = buildCutoffDateStrategyPrompt(
+      "截至2025年3月1日，某公司CEO是谁？",
+    );
+
+    expect(prompt).toContain("本题带明确截止日期（2025-03-01）");
+    expect(prompt).toContain("快照/存档/页面历史/历史版本/缓存");
+    expect(prompt).toContain("filters.publishedBefore");
+    expect(prompt).toContain("证据日期");
+    expect(prompt).toContain("运行时当前值");
+    expect(prompt).toContain("当前值");
+    expect(prompt).toContain("不得写成截止日的精确值");
+    expect(prompt).not.toContain("zhihu.com");
+    expect(prompt).not.toContain("answer_count");
+    expect(buildCutoffDateStrategyPrompt("某公司CEO是谁？")).toBe("");
   });
 });

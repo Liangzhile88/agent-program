@@ -212,7 +212,7 @@ export function createWebSearchTool(
         query: {
           type: "string",
           description:
-            "搜索关键词或问题，最长 128 个字符；用空格分隔关键词，不要用英文双引号包裹整段查询",
+            "搜索关键词或问题，最长 128 个字符；用空格分隔关键词，不要用英文双引号包裹整段查询；题目带截止日期时可加入截止日期及 快照/存档/页面历史/历史版本 等关键词",
         },
         originalQuestion: {
           type: "string",
@@ -254,8 +254,15 @@ export function createWebSearchTool(
               type: "array",
               items: { type: "string" },
             },
-            publishedAfter: { type: "string" },
-            publishedBefore: { type: "string" },
+            publishedAfter: {
+              type: "string",
+              description: "只返回该日期之后发布的结果（可选）",
+            },
+            publishedBefore: {
+              type: "string",
+              description:
+                "只返回该日期之前发布的结果（可选）；截止日期题可设为截止日期作为辅助筛选",
+            },
           },
           additionalProperties: false,
         },

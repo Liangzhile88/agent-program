@@ -1,4 +1,5 @@
 import type { LlmToolCall } from "../core/llm/types.js";
+import { extractEvidenceDateClues } from "../core/runtime/index.js";
 
 const MODEL_SEARCH_RESULTS = 8;
 const MODEL_SEARCH_SNIPPET_CHARS = 320;
@@ -44,6 +45,10 @@ function compactWebSearch(output: Record<string, unknown>): unknown | null {
           stringValue(source.text),
         MODEL_SEARCH_SNIPPET_CHARS,
       );
+      const dateClues = extractEvidenceDateClues(
+        [title, snippet].filter((part) => part.length > 0).join("\n"),
+        3,
+      );
 
       return [
         {
@@ -55,6 +60,7 @@ function compactWebSearch(output: Record<string, unknown>): unknown | null {
             typeof source.publishedAt === "string"
               ? source.publishedAt
               : null,
+          ...(dateClues.length === 0 ? {} : { dateClues }),
           rankScore:
             typeof item.rankScore === "number" ? item.rankScore : null,
           authority:
@@ -109,6 +115,7 @@ function compactWebFetch(output: Record<string, unknown>): unknown | null {
     offset + visibleCharacters.length < totalCharacters
       ? offset + visibleCharacters.length
       : null;
+  const dateClues = extractEvidenceDateClues(content, 6);
 
   return {
     ok: true,
@@ -125,6 +132,7 @@ function compactWebFetch(output: Record<string, unknown>): unknown | null {
       typeof output.publishedAt === "string"
         ? output.publishedAt
         : null,
+    ...(dateClues.length === 0 ? {} : { dateClues }),
     source: {
       id: stringValue(source.id),
       url: stringValue(source.url) || output.url,

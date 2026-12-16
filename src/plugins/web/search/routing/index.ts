@@ -8,3 +8,4 @@ export {
   type OrderedSearchProvider,
   type OrderedSearchProviderOptions,
 } from "./ordered-provider.js";
+export { withSearchProviderDiagnostics } from "./provider-diagnostics.js";

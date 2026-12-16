@@ -1,11 +1,17 @@
 export { FetchProviderRegistry } from "./registry.js";
 export {
+  assessFetchedPageQuality,
   createAdaptiveFetchProvider,
   createOrderedFetchProvider,
   FetchAllProvidersFailedError,
+  isBetterLowQuality,
+  withFetchProviderDiagnostics,
   type AdaptiveFetchProvider,
   type AdaptiveFetchProviderOptions,
   type FetchAttemptFailure,
+  type FetchQualityAssessment,
+  type FetchQualityCode,
+  type LowQualityFetchCandidate,
   type OrderedFetchProvider,
   type OrderedFetchProviderOptions,
 } from "./routing/index.js";
@@ -60,3 +66,23 @@ export {
   type FirecrawlScrapeRequestBody,
   type FirecrawlScrapeResponse,
 } from "./providers/firecrawl/index.js";
+export {
+  createDefaultJinaFetchProvider,
+  createJinaFetchProvider,
+  loadJinaFetchConfig,
+  type JinaFetchClient,
+  type JinaFetchConfig,
+  type JinaFetchConfigOptions,
+  type JinaFetchProvider,
+  type JinaFetchResponse,
+} from "./providers/jina/index.js";
+export {
+  createDefaultDirectFetchProvider,
+  createDirectFetchProvider,
+  loadDirectFetchConfig,
+  type DirectFetchClient,
+  type DirectFetchConfig,
+  type DirectFetchConfigOptions,
+  type DirectFetchProvider,
+  type DirectFetchResponse,
+} from "./providers/direct/index.js";

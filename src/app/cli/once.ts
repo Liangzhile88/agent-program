@@ -11,6 +11,55 @@ import { createTheme } from "../tui/theme.js";
 import { createConfiguredTools } from "../tools.js";
 import { formatAgentToolEvent } from "../tool-events.js";
 import { hasAttachments } from "../../core/runtime/index.js";
+import {
+  sanitizeDiagnosticText,
+  type WebDiagnosticEvent,
+} from "../../plugins/web/index.js";
+
+function summarizeToolOutput(
+  output: unknown,
+): Record<string, unknown> | undefined {
+  if (output === null || typeof output !== "object") {
+    return undefined;
+  }
+
+  const value = output as Record<string, unknown>;
+  const summary: Record<string, unknown> = {};
+
+  if (typeof value.ok === "boolean") {
+    summary.ok = value.ok;
+  }
+  if (typeof value.providerId === "string") {
+    summary.providerId = value.providerId;
+  }
+  if (typeof value.cached === "boolean") {
+    summary.cached = value.cached;
+  }
+  if (typeof value.truncated === "boolean") {
+    summary.truncated = value.truncated;
+  }
+  if (typeof value.totalCharacters === "number") {
+    summary.totalCharacters = value.totalCharacters;
+  }
+  if (Array.isArray(value.results)) {
+    summary.resultCount = value.results.length;
+  }
+  if (typeof value.filteredCount === "number") {
+    summary.filteredCount = value.filteredCount;
+  }
+  if (Array.isArray(value.attempts)) {
+    summary.attemptCount = value.attempts.length;
+    summary.attemptProviders = value.attempts.flatMap((attempt) => {
+      if (attempt === null || typeof attempt !== "object") {
+        return [];
+      }
+      const providerId = (attempt as Record<string, unknown>).providerId;
+      return typeof providerId === "string" ? [providerId] : [];
+    });
+  }
+
+  return Object.keys(summary).length > 0 ? summary : undefined;
+}
 
 // Control-flow metadata only: tool payloads and content may contain user data.
 function eventLogRecord(event: AgentLoopEvent): Record<string, unknown> {
@@ -28,18 +77,21 @@ function eventLogRecord(event: AgentLoopEvent): Record<string, unknown> {
       };
     case "tool-start":
       return { ...base, tool: event.call.name, arguments: event.call.arguments };
-    case "tool-end":
+    case "tool-end": {
+      const summary = summarizeToolOutput(event.output);
       return {
         ...base,
         tool: event.call.name,
         durationMs: event.durationMs,
+        ...(summary ?? {}),
       };
+    }
     case "tool-error":
       return {
         ...base,
         tool: event.call.name,
         durationMs: event.durationMs,
-        error: event.error,
+        error: sanitizeDiagnosticText(event.error),
       };
     case "budget-exhausted":
       return { ...base, code: event.code, toolCalls: event.toolCalls };
@@ -56,12 +108,19 @@ function eventLogRecord(event: AgentLoopEvent): Record<string, unknown> {
   }
 }
 
-function appendEventLog(path: string, event: AgentLoopEvent): void {
+function appendJsonLine(
+  path: string,
+  record: Record<string, unknown>,
+): void {
   try {
-    appendFileSync(path, `${JSON.stringify(eventLogRecord(event))}\n`, "utf8");
+    appendFileSync(path, `${JSON.stringify(record)}\n`, "utf8");
   } catch {
     // Event logging must never break the agent run.
   }
+}
+
+function appendEventLog(path: string, event: AgentLoopEvent): void {
+  appendJsonLine(path, eventLogRecord(event));
 }
 
 export async function runOnce(config: AppConfig): Promise<void> {
@@ -71,29 +130,25 @@ export async function runOnce(config: AppConfig): Promise<void> {
     throw new Error("单次执行缺少问题文本。");
   }
 
-  const eventLog = process.env.DSH_EVENT_LOG?.trim();
+  const rawEventLog = process.env.DSH_EVENT_LOG?.trim();
+  const eventLog =
+    rawEventLog !== undefined && rawEventLog.length > 0
+      ? rawEventLog
+      : undefined;
   const active = createActiveProvider(
     {
       provider: config.provider,
       ...(config.model === undefined ? {} : { model: config.model }),
     },
-    eventLog === undefined || eventLog.length === 0
+    eventLog === undefined
       ? undefined
       : (event) => {
-          try {
-            appendFileSync(
-              eventLog,
-              `${JSON.stringify({
-                time: Date.now(),
-                type: event.type,
-                status: event.status,
-                message: event.message.slice(0, 300),
-              })}\n`,
-              "utf8",
-            );
-          } catch {
-            // Diagnostics must never break the agent run.
-          }
+          appendJsonLine(eventLog, {
+            time: Date.now(),
+            type: event.type,
+            status: event.status,
+            message: sanitizeDiagnosticText(event.message, 300),
+          });
         },
   );
   const systemPrompt = buildAppSystemPrompt(
@@ -102,7 +157,16 @@ export async function runOnce(config: AppConfig): Promise<void> {
     config.webFetch,
     config.webSearch || config.webFetch,
   );
-  const allTools = createConfiguredTools(config);
+  const diagnosticLog =
+    eventLog === undefined
+      ? undefined
+      : (event: WebDiagnosticEvent): void => {
+          appendJsonLine(eventLog, { time: Date.now(), ...event });
+        };
+  const allTools = createConfiguredTools(
+    config,
+    diagnosticLog === undefined ? {} : { onDiagnostic: diagnosticLog },
+  );
   const tools = hasAttachments(prompt)
     ? allTools.filter((tool) => tool.name !== "web-image-search")
     : allTools;
@@ -129,31 +193,19 @@ export async function runOnce(config: AppConfig): Promise<void> {
     const attachmentImages = await loadAttachmentImages(prompt);
     const { images } = attachmentImages;
 
-    if (
-      eventLog !== undefined &&
-      eventLog.length > 0 &&
-      attachmentImages.attempted > 0
-    ) {
-      try {
-        appendFileSync(
-          eventLog,
-          `${JSON.stringify({
-            time: Date.now(),
-            type: "input-images",
-            attempted: attachmentImages.attempted,
-            loaded: images.length,
-          })}\n`,
-          "utf8",
-        );
-      } catch {
-        // Diagnostics must never break the agent run.
-      }
+    if (eventLog !== undefined && attachmentImages.attempted > 0) {
+      appendJsonLine(eventLog, {
+        time: Date.now(),
+        type: "input-images",
+        attempted: attachmentImages.attempted,
+        loaded: images.length,
+      });
     }
 
     const output = await session.send(prompt, {
       ...(images.length === 0 ? {} : { images }),
       onEvent: (event) => {
-        if (eventLog !== undefined && eventLog.length > 0) {
+        if (eventLog !== undefined) {
           appendEventLog(eventLog, event);
         }
 

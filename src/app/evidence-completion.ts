@@ -303,7 +303,18 @@ function detectCountEvidence(
       : isRecord(output) && typeof output.url === "string"
         ? output.url
         : "";
-  const text = `${chunks.join("\n")}\n${url}`
+  const metadataDates = [
+    isRecord(output) && typeof output.publishedAt === "string"
+      ? output.publishedAt
+      : "",
+    typeof source.publishedAt === "string" ? source.publishedAt : "",
+  ].filter((value) => value.length > 0);
+  const text = [
+    ...chunks,
+    url,
+    ...metadataDates,
+  ]
+    .join("\n")
     .replace(/\\_/gu, "_")
     .replace(/\\\*/gu, "*");
   if (chunks.length === 0) {

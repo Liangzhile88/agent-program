@@ -149,9 +149,17 @@ const SEARCH_BACKENDS = [
   "serper",
   "tavily",
   "firecrawl",
+  "duckduckgo",
+  "360",
 ] as const;
 const SEARCH_PROVIDER_NAMES = [...SEARCH_BACKENDS, "auto"] as const;
-const FETCH_BACKENDS = ["deepseek", "tavily", "firecrawl"] as const;
+const FETCH_BACKENDS = [
+  "deepseek",
+  "tavily",
+  "firecrawl",
+  "jina",
+  "direct",
+] as const;
 const FETCH_PROVIDER_NAMES = [...FETCH_BACKENDS, "auto"] as const;
 
 function parseConfiguredProvider(

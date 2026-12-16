@@ -69,4 +69,26 @@ describe("researchBudgetFor", () => {
     expect(researchBudgetFor("fresh").maxConsecutiveNoProgress).toBe(2);
     expect(researchBudgetFor("resource").maxConsecutiveNoProgress).toBe(2);
   });
+
+  it("gives dated questions room for snapshot and archive query variants", () => {
+    expect(
+      researchBudgetFor("direct", { datedQuestion: true }),
+    ).toEqual({
+      initialSearchCalls: 5,
+      maxSearchCalls: 10,
+      progressSearchBonus: 1,
+      maxBlockedCalls: 4,
+      maxConsecutiveNoProgress: 4,
+      maxCandidateUrls: 160,
+    });
+    expect(
+      researchBudgetFor("research", { datedQuestion: true }),
+    ).toMatchObject({
+      initialSearchCalls: 5,
+      maxSearchCalls: 10,
+      maxBlockedCalls: 6,
+      maxConsecutiveNoProgress: 4,
+      maxCandidateUrls: 160,
+    });
+  });
 });

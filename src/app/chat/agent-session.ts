@@ -11,9 +11,12 @@ import type { AgentTool } from "../../core/tools/index.js";
 import {
   buildAttachmentStrategyPrompt,
   buildCountStrategyPrompt,
+  buildCutoffDateStrategyPrompt,
   buildOriginStrategyPrompt,
   buildQuestionStrategyPrompt,
+  buildRuntimeDatePrompt,
   classifyQuestion,
+  extractCutoffDate,
   isCountQuestion,
 } from "../../core/runtime/index.js";
 import type {
@@ -23,7 +26,8 @@ import type {
 import { compactToolOutputForModel } from "../tool-output.js";
 import { selectFinalizationEvidence } from "../finalization-evidence.js";
 import { researchBudgetFor } from "../research-budget.js";
-import { createResearchGuard } from "../research-guard.js";
+import { buildEvidenceCoverageStrategyPrompt } from "../evidence-coverage.js";
+import { createResearchGuard, extractAnchors } from "../research-guard.js";
 
 export interface AgentChatSessionOptions {
   readonly provider: LlmProvider;
@@ -42,6 +46,7 @@ export interface AgentChatSessionOptions {
   readonly maxBlockedCalls?: number;
   readonly temperature?: number;
   readonly maxOutputTokens?: number;
+  readonly now?: () => Date | null;
 }
 
 export class AgentChatSession {
@@ -61,6 +66,7 @@ export class AgentChatSession {
   readonly #maxBlockedCalls: number | undefined;
   readonly #temperature: number | undefined;
   readonly #maxOutputTokens: number | undefined;
+  readonly #now: () => Date | null;
 
   constructor(options: AgentChatSessionOptions) {
     this.#provider = options.provider;
@@ -79,6 +85,7 @@ export class AgentChatSession {
     this.#maxBlockedCalls = options.maxBlockedCalls;
     this.#temperature = options.temperature;
     this.#maxOutputTokens = options.maxOutputTokens;
+    this.#now = options.now ?? (() => new Date());
   }
 
   get messages(): readonly LlmMessage[] {
@@ -124,8 +131,11 @@ export class AgentChatSession {
     } = {},
   ): Promise<string> {
     const questionProfile = classifyQuestion(input);
+    const countQuestion = isCountQuestion(input);
+    const hasCutoffDate = extractCutoffDate(input) !== null;
     const budget = researchBudgetFor(questionProfile.kind, {
-      countQuestion: isCountQuestion(input),
+      countQuestion,
+      datedQuestion: hasCutoffDate,
     });
     const toolGuard = createResearchGuard(input, {
       initialSearchCalls: budget.initialSearchCalls,
@@ -136,17 +146,21 @@ export class AgentChatSession {
       maxCandidateUrls:
         this.#maxCandidateUrls ?? budget.maxCandidateUrls,
     });
+    const anchors = extractAnchors(input);
     const agent: AgentDefinition = {
       id: "dsh",
       model: this.#model,
       systemPrompt: [
         this.#systemPrompt,
+        buildRuntimeDatePrompt(this.#now()),
         buildQuestionStrategyPrompt(questionProfile),
         questionProfile.kind === "research" ||
         questionProfile.kind === "meme"
           ? buildOriginStrategyPrompt(input)
           : "",
         buildCountStrategyPrompt(input),
+        countQuestion ? "" : buildCutoffDateStrategyPrompt(input),
+        buildEvidenceCoverageStrategyPrompt(input, { anchors }),
         buildAttachmentStrategyPrompt(input),
       ]
         .filter((part) => part.length > 0)

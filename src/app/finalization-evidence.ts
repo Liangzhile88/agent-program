@@ -1,4 +1,11 @@
 import type { LlmMessage } from "../core/llm/types.js";
+import {
+  extractCutoffDate,
+  extractEvidenceDateClues,
+  mergeEvidenceDateClues,
+  normalizeEvidenceDate,
+  type EvidenceDateClue,
+} from "../core/runtime/index.js";
 
 export interface FinalizationEvidenceOptions {
   readonly maxSources?: number;
@@ -12,6 +19,7 @@ interface EvidenceSource {
   readonly snippet: string;
   readonly content: string | null;
   readonly publishedAt: string | null;
+  readonly dateClues: readonly EvidenceDateClue[];
   readonly offset: number | null;
 }
 
@@ -62,6 +70,37 @@ function currentTurn(messages: readonly LlmMessage[]): readonly LlmMessage[] {
   return messages;
 }
 
+function currentQuestion(messages: readonly LlmMessage[]): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "user") {
+      return message.content;
+    }
+  }
+  return "";
+}
+
+function parsedDateClues(value: unknown): EvidenceDateClue[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item) => {
+    if (!isRecord(item)) {
+      return [];
+    }
+    const date =
+      typeof item.date === "string"
+        ? normalizeEvidenceDate(item.date)
+        : null;
+    const context = stringValue(item.context);
+    if (date === null || context.length === 0) {
+      return [];
+    }
+    return [{ date, context }];
+  });
+}
+
 function searchSources(
   payload: Record<string, unknown>,
   orderStart: number,
@@ -80,20 +119,32 @@ function searchSources(
       return [];
     }
 
+    const title = stringValue(item.title) || stringValue(source.title);
+    const snippet =
+      stringValue(item.snippet) ||
+      stringValue(item.summary) ||
+      stringValue(source.text);
+    const dateClues = mergeEvidenceDateClues(
+      parsedDateClues(item.dateClues),
+      parsedDateClues(source.dateClues),
+      extractEvidenceDateClues(
+        [title, snippet].filter((part) => part.length > 0).join("\n"),
+        4,
+      ),
+    ).slice(0, 6);
+
     return [
       {
         order: orderStart + index,
         url,
-        title: stringValue(item.title) || stringValue(source.title),
-        snippet:
-          stringValue(item.snippet) ||
-          stringValue(item.summary) ||
-          stringValue(source.text),
+        title,
+        snippet,
         content: null,
         publishedAt:
           stringValue(item.publishedAt) ||
           stringValue(source.publishedAt) ||
           null,
+        dateClues,
         offset: null,
       },
     ];
@@ -122,6 +173,12 @@ function fetchSource(
     return null;
   }
 
+  const dateClues = mergeEvidenceDateClues(
+    parsedDateClues(payload.dateClues),
+    parsedDateClues(source.dateClues),
+    extractEvidenceDateClues(content, 8),
+  ).slice(0, 10);
+
   return {
     order,
     url,
@@ -132,6 +189,7 @@ function fetchSource(
       stringValue(payload.publishedAt) ||
       stringValue(source.publishedAt) ||
       null,
+    dateClues,
     offset,
   };
 }
@@ -171,11 +229,35 @@ function mergeSource(
             ? source.content
             : existing.content,
     publishedAt: existing.publishedAt ?? source.publishedAt,
+    dateClues: mergeEvidenceDateClues(
+      existing.dateClues,
+      source.dateClues,
+    ),
     offset: existing.offset ?? source.offset,
   });
 }
 
-function formatSource(source: EvidenceSource, index: number): string {
+function matchesCutoffDate(
+  source: EvidenceSource,
+  cutoffDate: string | null,
+): boolean {
+  if (cutoffDate === null) {
+    return false;
+  }
+  if (
+    source.publishedAt !== null &&
+    normalizeEvidenceDate(source.publishedAt) === cutoffDate
+  ) {
+    return true;
+  }
+  return source.dateClues.some((clue) => clue.date === cutoffDate);
+}
+
+function formatSource(
+  source: EvidenceSource,
+  index: number,
+  cutoffDate: string | null,
+): string {
   const offsetLabel =
     source.offset !== null && source.offset > 0
       ? `（正文片段，起始字符 ${source.offset}）`
@@ -187,6 +269,21 @@ function formatSource(source: EvidenceSource, index: number): string {
 
   if (source.publishedAt !== null) {
     lines.push(`发布时间: ${source.publishedAt}`);
+  }
+
+  if (cutoffDate !== null) {
+    lines.push(
+      matchesCutoffDate(source, cutoffDate)
+        ? `证据日期对齐：与题目截止日期 ${cutoffDate} 匹配`
+        : `证据日期对齐：未发现与截止日期 ${cutoffDate} 匹配的明确日期`,
+    );
+  }
+
+  if (source.dateClues.length > 0) {
+    lines.push("证据日期线索：");
+    for (const clue of source.dateClues.slice(0, 5)) {
+      lines.push(`- ${clue.date}：${clue.context}`);
+    }
   }
 
   if (source.content !== null) {
@@ -251,10 +348,28 @@ export function selectFinalizationEvidence(
     return undefined;
   }
 
+  const cutoffDate = extractCutoffDate(currentQuestion(messages));
   const ordered = [...sources.values()];
-  const fetched = ordered.filter((source) => source.content !== null);
-  const snippets = ordered.filter((source) => source.content === null);
+  const byCutoffMatch = (list: readonly EvidenceSource[]) =>
+    [...list].sort(
+      (left, right) =>
+        Number(matchesCutoffDate(right, cutoffDate)) -
+          Number(matchesCutoffDate(left, cutoffDate)) ||
+        left.order - right.order,
+    );
+  const fetched = byCutoffMatch(
+    ordered.filter((source) => source.content !== null),
+  );
+  const snippets = byCutoffMatch(
+    ordered.filter((source) => source.content === null),
+  );
   const selected = [...fetched, ...snippets].slice(0, maxSources);
+  const matchedCount =
+    cutoffDate === null
+      ? 0
+      : selected.filter((source) =>
+          matchesCutoffDate(source, cutoffDate),
+        ).length;
   const perSourceChars = Math.max(
     300,
     Math.floor(maxChars / Math.max(1, selected.length)) - 200,
@@ -270,6 +385,7 @@ export function selectFinalizationEvidence(
     const block = formatSource(
       { ...source, content: source.content === null ? null : body, snippet: body },
       sections.length,
+      cutoffDate,
     );
 
     if (used + block.length > maxChars) {
@@ -297,6 +413,18 @@ export function selectFinalizationEvidence(
     ...(omitted > 0
       ? [`其余 ${omitted} 个候选来源未放入本次上下文。`]
       : []),
+    ...(cutoffDate === null
+      ? []
+      : [
+          `题目截止日期：${cutoffDate}。`,
+          ...(matchedCount > 0
+            ? [
+                `已识别 ${matchedCount} 个证据日期与截止日期匹配的来源并优先排列；其余来源若只有实时当前值，不能当作截止日精确值。`,
+              ]
+            : [
+                `未识别到与截止日期明确匹配的日期证据；若来源只有实时当前值，必须标注“当前值”，不得写成截止日精确值。`,
+              ]),
+        ]),
     "",
     sections.join("\n\n"),
   ].join("\n");

@@ -40,7 +40,10 @@ export {
 export { createTheme, type AppTheme } from "./tui/theme.js";
 export { runInteractiveChat } from "./tui/index.js";
 export { runOnce } from "./cli/index.js";
-export { createConfiguredTools } from "./tools.js";
+export {
+  createConfiguredTools,
+  type CreateConfiguredToolsOptions,
+} from "./tools.js";
 export {
   buildAppSystemPrompt,
   WEB_ASSETS_SYSTEM_PROMPT,

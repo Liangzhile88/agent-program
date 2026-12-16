@@ -543,4 +543,71 @@ describe("AgentChatSession", () => {
       ),
     ).toHaveLength(3);
   });
+
+  it("injects the runtime date on each send and marks it unknown when unavailable", async () => {
+    const systemPrompts: string[] = [];
+    let current: Date | null = new Date(2026, 11, 16, 12, 0);
+    const provider: LlmProvider = {
+      complete: async (request) => {
+        systemPrompts.push(request.messages[0]?.content ?? "");
+        return {
+          model: "deepseek-flash",
+          content: "直接回答",
+          finishReason: "stop",
+        };
+      },
+    };
+    const session = new AgentChatSession({
+      provider,
+      providerLabel: "DeepSeek",
+      model: "deepseek-flash",
+      systemPrompt: "测试运行时日期",
+      tools: [],
+      now: () => current,
+    });
+
+    await session.send("解释一下 JavaScript 的 async 原理");
+    current = new Date(2026, 11, 17, 12, 0);
+    await session.send("解释一下闭包");
+    current = null;
+    await session.send("解释一下事件循环");
+
+    expect(systemPrompts[0]).toContain("当前日期是 2026-12-16");
+    expect(systemPrompts[1]).toContain("当前日期是 2026-12-17");
+    expect(systemPrompts[1]).not.toContain("2026-12-16");
+    expect(systemPrompts[2]).toContain("运行时当前日期不可用");
+    expect(systemPrompts[2]).toContain("不得把实时");
+  });
+
+  it("adds cutoff date alignment rules for non-count dated questions", async () => {
+    let systemPrompt = "";
+    const provider: LlmProvider = {
+      complete: async (request) => {
+        systemPrompt = request.messages[0]?.content ?? "";
+        return {
+          model: "deepseek-flash",
+          content: "直接回答",
+          finishReason: "stop",
+        };
+      },
+    };
+    const session = new AgentChatSession({
+      provider,
+      providerLabel: "DeepSeek",
+      model: "deepseek-flash",
+      systemPrompt: "测试截止日期策略",
+      tools: [],
+    });
+
+    await session.send("截至2025年3月1日，某公司CEO是谁？");
+
+    expect(systemPrompt).toContain("本题带明确截止日期（2025-03-01）");
+    expect(systemPrompt).toContain(
+      "快照/存档/页面历史/历史版本/缓存",
+    );
+    expect(systemPrompt).toContain("证据日期");
+    expect(systemPrompt).toContain("不得写成截止日的精确值");
+    expect(systemPrompt).toContain("证据覆盖度");
+    expect(systemPrompt).toContain("仍缺失的维度要换关键词");
+  });
 });

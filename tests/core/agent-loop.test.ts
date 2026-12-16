@@ -676,4 +676,69 @@ describe("runAgentLoop", () => {
     expect(result.output).not.toContain("资料不足");
     expect(result.output).not.toContain("当前资料不足以生成可靠回答");
   });
+
+  it("checks cutoff-aligned evidence in the finalization prompt", async () => {
+    let calls = 0;
+    let finalPrompt = "";
+    const provider: LlmProvider = {
+      complete: async (request) => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            model: "example-model",
+            content: "",
+            finishReason: "tool_calls",
+            toolCalls: [
+              {
+                id: "call-1",
+                name: "web-search",
+                arguments: { query: "某公司 CEO 2025年3月1日" },
+              },
+            ],
+          };
+        }
+        finalPrompt = request.messages.at(-1)?.content ?? "";
+        return {
+          model: "example-model",
+          content: "已根据历史证据收尾。",
+          finishReason: "stop",
+        };
+      },
+    };
+
+    const result = await runAgentLoop({
+      agent: {
+        id: "dated-finalization-agent",
+        model: "example-model",
+        systemPrompt: "测试截止日期收尾。",
+        tools: [
+          {
+            name: "web-search",
+            description: "搜索",
+            category: "search",
+            inputSchema: {
+              type: "object",
+              properties: { query: { type: "string" } },
+              required: ["query"],
+            },
+            execute: async () => ({ results: [] }),
+          },
+        ],
+      },
+      provider,
+      input: "截至 2025年3月1日，某公司CEO是谁？",
+      toolGuard: {
+        beforeCall: () => ({ allow: true }),
+        afterCall: () => ({
+          stop: true,
+          reason: "证据已足够。",
+        }),
+      },
+    });
+
+    expect(result.output).toContain("收尾");
+    expect(finalPrompt).toContain("本题带明确截止日期（2025-03-01）");
+    expect(finalPrompt).toContain("当前值");
+    expect(finalPrompt).toContain("不得写成截止日的精确值");
+  });
 });

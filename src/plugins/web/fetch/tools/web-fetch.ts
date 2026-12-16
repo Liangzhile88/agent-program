@@ -6,6 +6,10 @@ import {
   WebFetchInputError,
   WebProviderError,
 } from "../../shared/errors.js";
+import {
+  emitWebDiagnostic,
+  type WebDiagnosticHandler,
+} from "../../shared/diagnostics.js";
 import { createSourceDocument } from "../../shared/source.js";
 import {
   FetchAllProvidersFailedError,
@@ -37,6 +41,7 @@ export interface WebFetchToolOptions {
   readonly cacheTtlMs?: number;
   readonly maxRetries?: number;
   readonly retryDelayMs?: number;
+  readonly onDiagnostic?: WebDiagnosticHandler;
 }
 
 export interface WebFetchToolSuccess {
@@ -177,7 +182,7 @@ function isRetryable(error: unknown): boolean {
 
   if (error instanceof FetchAllProvidersFailedError) {
     return (
-      error.attempts.length > 0 &&
+      error.attempts.length === 1 &&
       error.attempts.every((attempt) => attempt.retryable === true)
     );
   }
@@ -359,6 +364,11 @@ export function createWebFetchTool(
         page = cached.page;
         retrievedAt = cached.retrievedAt;
         cacheHit = true;
+        emitWebDiagnostic(options.onDiagnostic, {
+          type: "web-fetch-cache",
+          providerId: page.providerId || provider.id,
+          hit: true,
+        });
       } else {
         try {
           page = await fetchPage(
@@ -390,6 +400,11 @@ export function createWebFetchTool(
           page,
           fetchedAtMs: requestedAt.getTime(),
           retrievedAt,
+        });
+        emitWebDiagnostic(options.onDiagnostic, {
+          type: "web-fetch-cache",
+          providerId: page.providerId || provider.id,
+          hit: false,
         });
 
         while (cache.size > maxCacheEntries) {

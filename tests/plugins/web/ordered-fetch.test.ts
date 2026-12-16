@@ -5,12 +5,16 @@ import {
   FetchAllProvidersFailedError,
   WebFetchProviderError,
   type FetchProvider,
+  type WebDiagnosticEvent,
 } from "../../../src/plugins/web/index.js";
 
 const capabilities = {
   maxUrlLength: 8192,
   returnsMarkdown: true,
 };
+
+const LONG_CONTENT =
+  "This is a complete article body for the fetch fallback tests. ".repeat(5);
 
 function working(id: string, calls: { count: number }): FetchProvider {
   return {
@@ -23,7 +27,29 @@ function working(id: string, calls: { count: number }): FetchProvider {
         providerId: id,
         url,
         title: "Page",
-        content: "content",
+        content: LONG_CONTENT,
+      };
+    },
+  };
+}
+
+function lowQuality(
+  id: string,
+  calls: { count: number },
+  title: string,
+  content: string,
+): FetchProvider {
+  return {
+    id,
+    label: id,
+    capabilities,
+    fetch: async ({ url }) => {
+      calls.count += 1;
+      return {
+        providerId: id,
+        url,
+        title,
+        content,
       };
     },
   };
@@ -163,7 +189,7 @@ describe("ordered fetch routing", () => {
           providerId: "primary",
           url,
           title: "Page",
-          content: "content",
+          content: LONG_CONTENT,
         };
       },
     };
@@ -210,6 +236,145 @@ describe("ordered fetch routing", () => {
         expect.objectContaining({ providerId: "fallback" }),
       ],
     });
+  });
+
+  it("tries every configured provider when maxProvidersPerCall allows it", async () => {
+    const firstCalls = { count: 0 };
+    const secondCalls = { count: 0 };
+    const thirdCalls = { count: 0 };
+    const fourthCalls = { count: 0 };
+    const provider = createOrderedFetchProvider({
+      providers: [
+        failing("first", firstCalls, 503),
+        failing("second", secondCalls, 503),
+        failing("third", thirdCalls, 503),
+        working("fourth", fourthCalls),
+      ],
+      maxProvidersPerCall: 4,
+    });
+
+    const page = await provider.fetch({ url: "https://example.com/page" });
+
+    expect(page.providerId).toBe("fourth");
+    expect(firstCalls.count).toBe(1);
+    expect(secondCalls.count).toBe(1);
+    expect(thirdCalls.count).toBe(1);
+    expect(fourthCalls.count).toBe(1);
+  });
+
+  it("falls back when the primary returns a challenge page", async () => {
+    const primaryCalls = { count: 0 };
+    const fallbackCalls = { count: 0 };
+    const events: WebDiagnosticEvent[] = [];
+    const provider = createOrderedFetchProvider({
+      providers: [
+        lowQuality(
+          "primary",
+          primaryCalls,
+          "Just a moment...",
+          "Verify you are human to continue. CAPTCHA required.",
+        ),
+        working("fallback", fallbackCalls),
+      ],
+      onDiagnostic: (event) => events.push(event),
+    });
+
+    const page = await provider.fetch({
+      url: "https://example.com/page",
+    });
+
+    expect(page.providerId).toBe("fallback");
+    expect(primaryCalls.count).toBe(1);
+    expect(fallbackCalls.count).toBe(1);
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "web-fetch-attempt",
+        providerId: "primary",
+        attempt: 1,
+        fallback: false,
+        outcome: "low_quality",
+        selected: false,
+        qualityCode: "challenge_page",
+      }),
+      expect.objectContaining({
+        type: "web-fetch-attempt",
+        providerId: "fallback",
+        attempt: 2,
+        fallback: true,
+        outcome: "success",
+        selected: true,
+      }),
+    ]);
+  });
+
+  it("falls back when the primary returns too little content", async () => {
+    const primaryCalls = { count: 0 };
+    const fallbackCalls = { count: 0 };
+    const provider = createOrderedFetchProvider({
+      providers: [
+        lowQuality("primary", primaryCalls, "Short", "Not enough."),
+        working("fallback", fallbackCalls),
+      ],
+    });
+
+    const page = await provider.fetch({
+      url: "https://example.com/page",
+    });
+
+    expect(page.providerId).toBe("fallback");
+    expect(fallbackCalls.count).toBe(1);
+  });
+
+  it("returns the best low-quality page when every provider is low quality", async () => {
+    const primaryCalls = { count: 0 };
+    const fallbackCalls = { count: 0 };
+    const events: WebDiagnosticEvent[] = [];
+    const provider = createOrderedFetchProvider({
+      providers: [
+        lowQuality(
+          "challenge",
+          primaryCalls,
+          "Just a moment...",
+          `Enable JavaScript and complete the captcha. ${"x".repeat(240)}`,
+        ),
+        lowQuality("short", fallbackCalls, "Short page", "Tiny page."),
+      ],
+      onDiagnostic: (event) => events.push(event),
+    });
+
+    const page = await provider.fetch({
+      url: "https://example.com/page",
+    });
+
+    expect(page.providerId).toBe("short");
+    expect(page.content).toBe("Tiny page.");
+    expect(primaryCalls.count).toBe(1);
+    expect(fallbackCalls.count).toBe(1);
+    expect(events.at(-1)).toMatchObject({
+      type: "web-fetch-selected",
+      providerId: "short",
+      lowQuality: true,
+      qualityCode: "insufficient_content",
+    });
+  });
+
+  it("keeps a low-quality page when the next provider reports 404", async () => {
+    const primaryCalls = { count: 0 };
+    const fallbackCalls = { count: 0 };
+    const provider = createOrderedFetchProvider({
+      providers: [
+        lowQuality("primary", primaryCalls, "Short", "Short but useful."),
+        failing("fallback", fallbackCalls, 404),
+      ],
+    });
+
+    const page = await provider.fetch({
+      url: "https://example.com/page",
+    });
+
+    expect(page.providerId).toBe("primary");
+    expect(page.content).toBe("Short but useful.");
+    expect(fallbackCalls.count).toBe(1);
   });
 
   it("does not fall back after abort", async () => {

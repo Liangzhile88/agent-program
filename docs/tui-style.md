@@ -21,7 +21,7 @@
 - 滚动式聊天记录，不使用 fullscreen alternate screen。
 - 圆角状态卡、会话快照卡和命令面板。
 - 顶部品牌区、ready 状态、Provider 和模型。
-- DeepSeek、Serper、Tavily 搜索后端配置状态与 `AUTO/Direct` 路由模式。
+- DeepSeek、Serper、Tavily、Firecrawl 搜索后端配置状态与 `AUTO/Direct` 路由模式。
 - 启动状态、Web 工具能力摘要和常用命令合并在同一张卡片中，宽度上限 88 列，随终端宽度切换紧凑布局。
 - 与状态卡同宽的 `INPUT  //  <MODEL>` 输入框，支持 readline 单行编辑和历史。
 - 流式回答。
@@ -78,7 +78,7 @@ dsh --config /path/config.json
 ╭─ DSH  //  RESEARCH AGENT ────────────────────────────────────────────────────────────╮
 │ STATUS      ● READY                                                                  │
 │ MODEL       DeepSeek  ·  deepseek-flash                                              │
-│ SEARCH      AUTO · ADAPTIVE   ● DeepSeek   ● Serper   ● Tavily                       │
+│ SEARCH      AUTO · ADAPTIVE   ● DeepSeek   ● Serper   ● Tavily  ● Firecrawl        │
 │ TOOLS       web-search  ·  web-fetch  ·  web-assets  ·  web-image-search             │
 │                                                                                      │
 │ COMMANDS    /help  /status  /quit                                                    │
@@ -113,11 +113,12 @@ dsh --config /path/config.json
 ```text
 ╭─ SEARCH FABRIC ──────────────────────────────────────────────────────────────────────╮
 │ ROUTER      AUTO · ADAPTIVE                                                          │
-│ AVAILABLE   3/3 configured                                                           │
+│ AVAILABLE   4/4 configured                                                           │
 │                                                                                      │
 │ DEEPSEEK    ● configured   SEARCH · FETCH                                            │
 │ SERPER      ● configured   SEARCH · IMAGES                                           │
 │ TAVILY      ● configured   SEARCH · FETCH · IMAGES                                   │
+│ FIRECRAWL   ● configured   SEARCH · FETCH                                            │
 │                                                                                      │
 │ POLICY      quality · latency · fallback · exploration                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────╯
@@ -126,10 +127,10 @@ dsh --config /path/config.json
 布局原则：
 
 - 顶部状态卡使用固定字段列展示状态、模型、搜索引擎和工具能力。
-- 搜索行直接显示路由模式和 DeepSeek、Serper、Tavily 的配置状态，密钥值不会进入界面。
+- 搜索行直接显示路由模式和 DeepSeek、Serper、Tavily、Firecrawl 的配置状态，密钥值不会进入界面。
 - 卡片使用完整圆角边框，内容按卡片可视宽度补空格，中文全角字符也参与宽度计算。
 - 状态卡、输入框、回答卡片和命令面板统一限制在 88 列；终端更窄时回退到终端宽度。
-- 宽屏把搜索后端压缩为一行；窄屏拆成两行，确保三个后端名称都完整可见。
+- 宽屏把搜索后端压缩为一行；窄屏拆成两行，确保四个后端名称都完整可见。
 - 窄屏只显示在线工具数量和 `/status` 入口，完整工具列表和搜索能力在状态面板中展开。
 - 对话按输入顺序向下追加，依赖终端自身滚动。
 - `INPUT` 输入框在每轮开始时打开，提交后立即闭合；左侧竖线标记输入列，顶层边框与状态卡对齐。

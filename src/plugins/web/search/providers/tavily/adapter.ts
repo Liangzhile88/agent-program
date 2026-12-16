@@ -55,7 +55,11 @@ export function createTavilySearchProvider(
 
       const response = await client.search(
         {
-          query: compileSearchQuery(request),
+          query: compileSearchQuery(request, {
+            omitSiteFilters: true,
+            omitLanguageFilters: true,
+            omitDateFilters: true,
+          }),
           search_depth: searchDepth,
           max_results: request.limit,
           topic: request.searchType === "news" ? "news" : "general",

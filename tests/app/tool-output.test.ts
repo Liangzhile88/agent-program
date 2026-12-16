@@ -145,4 +145,82 @@ describe("compactToolOutputForModel", () => {
       `"sourceUrl":"https://example.com/items.csv"`,
     );
   });
+
+  it("retains date clues from search snippets and fetched API data", () => {
+    const search = JSON.parse(
+      compactToolOutputForModel(
+        {
+          id: "call-search",
+          name: "web-search",
+          arguments: { query: "某创作者 回答数" },
+        },
+        {
+          providerId: "serper",
+          query: "某创作者 回答数",
+          filteredCount: 0,
+          results: [
+            {
+              source: {
+                id: "src_1",
+                url: "https://example.com/result",
+                title: "某创作者资料",
+                publishedAt: "2025-03-01",
+              },
+              snippet: "截至2025年3月1日，累计回答 1180 个问题。",
+              summary: "",
+              rankScore: 1,
+              authority: null,
+              hasContent: false,
+            },
+          ],
+        },
+      ),
+    ) as {
+      results: {
+        publishedAt: string | null;
+        dateClues?: { date: string; context: string }[];
+      }[];
+    };
+
+    expect(search.results[0]?.publishedAt).toBe("2025-03-01");
+    expect(search.results[0]?.dateClues).toEqual([
+      expect.objectContaining({ date: "2025-03-01" }),
+    ]);
+    expect(search.results[0]?.dateClues?.[0]?.context).toContain("1180");
+
+    const fetch = JSON.parse(
+      compactToolOutputForModel(
+        {
+          id: "call-fetch",
+          name: "web-fetch",
+          arguments: { url: "https://example.com/api" },
+        },
+        {
+          ok: true,
+          providerId: "tavily",
+          url: "https://example.com/api",
+          title: "API",
+          content:
+            '{"answer_count":1180,"updated_at":"2025-03-01T00:00:00Z"}',
+          offset: 0,
+          nextOffset: null,
+          cached: false,
+          totalCharacters: 55,
+          truncated: false,
+          publishedAt: null,
+          source: {
+            id: "src_2",
+            url: "https://example.com/api",
+            title: "API",
+            publishedAt: null,
+          },
+        },
+      ),
+    ) as { dateClues?: { date: string; context: string }[] };
+
+    expect(fetch.dateClues).toEqual([
+      expect.objectContaining({ date: "2025-03-01" }),
+    ]);
+    expect(fetch.dateClues?.[0]?.context).toContain("updated_at");
+  });
 });

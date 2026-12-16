@@ -1,5 +1,6 @@
 import type {
   SearchCapabilities,
+  SearchFilters,
   SearchProvider,
   SearchRequest,
 } from "../types.js";
@@ -36,38 +37,108 @@ export function combinedSearchCapabilities(
   };
 }
 
-export function supportsSearchRequest(
+export interface AdaptedSearchRequest {
+  readonly request: SearchRequest;
+  readonly droppedFilters: readonly string[];
+  readonly degraded: boolean;
+}
+
+export function adaptSearchRequestForProvider(
   provider: SearchProvider,
   request: SearchRequest,
-): boolean {
-  if (!provider.capabilities.searchTypes.includes(request.searchType)) {
-    return false;
+): AdaptedSearchRequest | null {
+  const capabilities = provider.capabilities;
+
+  if (!capabilities.searchTypes.includes(request.searchType)) {
+    return null;
   }
-  if (!provider.capabilities.supportsContent && request.needContent) {
-    return false;
+  if (!capabilities.supportsContent && request.needContent) {
+    return null;
   }
-  if (
-    (request.filters?.languages?.length ?? 0) > 0 &&
-    !provider.capabilities.supportsLanguageFilter
-  ) {
-    return false;
-  }
-  if (
-    ((request.filters?.includeDomains?.length ?? 0) > 0 ||
-      (request.filters?.excludeDomains?.length ?? 0) > 0) &&
-    !provider.capabilities.supportsSiteFilter
-  ) {
-    return false;
-  }
-  if (
-    (request.filters?.publishedAfter !== undefined ||
-      request.filters?.publishedBefore !== undefined) &&
-    !provider.capabilities.supportsDateFilter
-  ) {
-    return false;
-  }
-  return (
-    request.limit >= provider.capabilities.minLimit &&
-    request.limit <= provider.capabilities.maxLimit
+
+  const limit = Math.max(
+    capabilities.minLimit,
+    Math.min(request.limit, capabilities.maxLimit),
   );
+  const droppedFilters: string[] = [];
+  let filters: SearchFilters | undefined;
+
+  if (request.filters !== undefined) {
+    const source = request.filters;
+    const includeDomains = capabilities.supportsSiteFilter
+      ? source.includeDomains
+      : undefined;
+    const excludeDomains = capabilities.supportsSiteFilter
+      ? source.excludeDomains
+      : undefined;
+    const languages = capabilities.supportsLanguageFilter
+      ? source.languages
+      : undefined;
+    const publishedAfter = capabilities.supportsDateFilter
+      ? source.publishedAfter
+      : undefined;
+    const publishedBefore = capabilities.supportsDateFilter
+      ? source.publishedBefore
+      : undefined;
+
+    if (!capabilities.supportsSiteFilter) {
+      if ((source.includeDomains?.length ?? 0) > 0) {
+        droppedFilters.push("includeDomains");
+      }
+      if ((source.excludeDomains?.length ?? 0) > 0) {
+        droppedFilters.push("excludeDomains");
+      }
+    }
+    if (!capabilities.supportsLanguageFilter) {
+      if ((source.languages?.length ?? 0) > 0) {
+        droppedFilters.push("languages");
+      }
+    }
+    if (!capabilities.supportsDateFilter) {
+      if (source.publishedAfter !== undefined) {
+        droppedFilters.push("publishedAfter");
+      }
+      if (source.publishedBefore !== undefined) {
+        droppedFilters.push("publishedBefore");
+      }
+    }
+
+    const adaptedFilters: SearchFilters = {
+      ...(includeDomains === undefined ? {} : { includeDomains }),
+      ...(excludeDomains === undefined ? {} : { excludeDomains }),
+      ...(source.excludeTerms === undefined
+        ? {}
+        : { excludeTerms: source.excludeTerms }),
+      ...(source.exactPhrases === undefined
+        ? {}
+        : { exactPhrases: source.exactPhrases }),
+      ...(languages === undefined ? {} : { languages }),
+      ...(publishedAfter === undefined ? {} : { publishedAfter }),
+      ...(publishedBefore === undefined ? {} : { publishedBefore }),
+    };
+
+    if (Object.keys(adaptedFilters).length > 0) {
+      filters = adaptedFilters;
+    }
+  }
+
+  const adaptedRequest: SearchRequest = {
+    query: request.query,
+    ...(request.originalQuestion === undefined
+      ? {}
+      : { originalQuestion: request.originalQuestion }),
+    limit,
+    needContent: request.needContent,
+    searchType: request.searchType,
+    ...(request.localization === undefined
+      ? {}
+      : { localization: request.localization }),
+    ...(filters === undefined ? {} : { filters }),
+  };
+
+  return {
+    request: adaptedRequest,
+    droppedFilters,
+    degraded: droppedFilters.length > 0 || limit !== request.limit,
+  };
 }

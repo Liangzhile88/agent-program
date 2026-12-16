@@ -2,6 +2,7 @@ export { SearchProviderRegistry } from "./registry.js";
 export {
   createAdaptiveSearchProvider,
   createOrderedSearchProvider,
+  withSearchProviderDiagnostics,
   type AdaptiveSearchProvider,
   type AdaptiveSearchProviderOptions,
   type OrderedSearchProvider,
@@ -75,3 +76,25 @@ export {
   type FirecrawlSearchSource,
   type FirecrawlSearchWebResult,
 } from "./providers/firecrawl/index.js";
+export {
+  createDefaultDuckDuckGoSearchProvider,
+  createDuckDuckGoSearchProvider,
+  loadDuckDuckGoSearchConfig,
+  type DuckDuckGoSearchClient,
+  type DuckDuckGoSearchConfig,
+  type DuckDuckGoSearchConfigOptions,
+  type DuckDuckGoSearchProvider,
+  type DuckDuckGoSearchRequestBody,
+  type DuckDuckGoSearchResult,
+} from "./providers/duckduckgo/index.js";
+export {
+  createDefaultSo360SearchProvider,
+  createSo360SearchProvider,
+  loadSo360SearchConfig,
+  type So360SearchClient,
+  type So360SearchConfig,
+  type So360SearchConfigOptions,
+  type So360SearchProvider,
+  type So360SearchRequestBody,
+  type So360SearchResult,
+} from "./providers/so360/index.js";

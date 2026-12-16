@@ -11,7 +11,16 @@ function filterValue(value: string): string {
     : value;
 }
 
-export function compileSearchQuery(request: SearchRequest): string {
+export interface CompileSearchQueryOptions {
+  readonly omitSiteFilters?: boolean;
+  readonly omitLanguageFilters?: boolean;
+  readonly omitDateFilters?: boolean;
+}
+
+export function compileSearchQuery(
+  request: SearchRequest,
+  options: CompileSearchQueryOptions = {},
+): string {
   const query = request.query.trim();
 
   if (query.length === 0) {
@@ -21,12 +30,14 @@ export function compileSearchQuery(request: SearchRequest): string {
   const parts = [query];
   const filters = request.filters;
 
-  for (const domain of filters?.includeDomains ?? []) {
-    parts.push(`site:${domain.trim()}`);
-  }
+  if (options.omitSiteFilters !== true) {
+    for (const domain of filters?.includeDomains ?? []) {
+      parts.push(`site:${domain.trim()}`);
+    }
 
-  for (const domain of filters?.excludeDomains ?? []) {
-    parts.push(`-site:${domain.trim()}`);
+    for (const domain of filters?.excludeDomains ?? []) {
+      parts.push(`-site:${domain.trim()}`);
+    }
   }
 
   for (const phrase of filters?.exactPhrases ?? []) {
@@ -37,16 +48,21 @@ export function compileSearchQuery(request: SearchRequest): string {
     parts.push(`-${filterValue(term.trim())}`);
   }
 
-  if ((filters?.languages ?? []).length > 0) {
+  if (
+    options.omitLanguageFilters !== true &&
+    (filters?.languages ?? []).length > 0
+  ) {
     parts.push(`lang:${(filters?.languages ?? []).join(",")}`);
   }
 
-  if (filters?.publishedAfter !== undefined) {
-    parts.push(`after:${filters.publishedAfter}`);
-  }
+  if (options.omitDateFilters !== true) {
+    if (filters?.publishedAfter !== undefined) {
+      parts.push(`after:${filters.publishedAfter}`);
+    }
 
-  if (filters?.publishedBefore !== undefined) {
-    parts.push(`before:${filters.publishedBefore}`);
+    if (filters?.publishedBefore !== undefined) {
+      parts.push(`before:${filters.publishedBefore}`);
+    }
   }
 
   const compiled = parts.filter((part) => part.length > 0).join(" ");

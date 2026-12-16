@@ -36,6 +36,7 @@ describe("Tavily search", () => {
       searchType: "news",
       filters: {
         includeDomains: ["example.com"],
+        publishedAfter: "2026-01-01",
       },
     });
 
@@ -43,11 +44,13 @@ describe("Tavily search", () => {
       Authorization: "Bearer tvly-key",
     });
     expect(body).toMatchObject({
+      query: "latest news",
       search_depth: "basic",
       max_results: 5,
       topic: "news",
       include_raw_content: "markdown",
       include_domains: ["example.com"],
+      start_date: "2026-01-01",
     });
     expect(result.results[0]).toMatchObject({
       providerId: "tavily",
